@@ -181,12 +181,12 @@ begin
     Lazy := 50;
     SignCount := 2;
     Recharge := 8;
-    CatWalk := 2;
-    CatPause := 2;
+    CatWalk := 1;
+    CatPause := 4;
     CatLook := 3;
     TrapTime := 5;
     PainterSpeed := 120;
-    CatSpeed := 40;
+    CatSpeed := 20;
     BirdSpeed := 55;
     Cover := 75;
     BrushWide := 18;

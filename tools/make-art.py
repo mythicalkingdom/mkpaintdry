@@ -36,8 +36,9 @@ class Img:
             self.rect(round(x0 + (x1 - x0) * s / steps), round(y0 + (y1 - y0) * s / steps), w, w, c)
 
     def outline(self):
-        edge = [(x, y) for y in range(N) for x in range(N) if self.p[y][x] is None and any(
-            0 <= x + a < N and 0 <= y + b < N and self.p[y + b][x + a] not in (None, INK)
+        n = self.n
+        edge = [(x, y) for y in range(n) for x in range(n) if self.p[y][x] is None and any(
+            0 <= x + a < n and 0 <= y + b < n and self.p[y + b][x + a] not in (None, INK)
             for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)))]
         for x, y in edge:
             self.p[y][x] = INK
@@ -73,55 +74,58 @@ def painter(step):
     return a.outline()
 
 
-def cat(step, fur=(232, 150, 60), dark=(180, 100, 40), pale=(250, 225, 190)):
-    a = Img()
-    a.line(5, 18, 3, 8 + step * 3, fur, 3)
-    a.oval(14, 20, 10, 6.5, fur)
-    for x in (9, 13, 17):
-        a.rect(x, 14, 2, 5, dark)
-    for x, up in ((7, step), (12, 1 - step), (18, step), (21, 1 - step)):
-        a.rect(x, 24, 3, 5 - up * 2, fur)
-    a.oval(23, 14, 6.5, 6, fur)
-    for x in (18, 25):
-        a.rect(x, 7, 4, 3, fur); a.rect(x + 1, 5, 2, 2, fur)
-    a.oval(24, 17, 4, 2.5, pale)
-    a.rect(21, 12, 2, 3, (60, 140, 60)); a.rect(26, 12, 2, 3, (60, 140, 60)); a.rect(24, 16, 2, 1, (200, 90, 90))
+CAT_N = 20          # the cats are smaller than the painter
+GINGER = dict(fur=(232, 150, 60), dark=(180, 100, 40), pale=(250, 225, 190))
+EYE, NOSE = (60, 140, 60), (200, 90, 90)
+
+
+def cat_head(a, x, y, fur, pale):
+    """head with its middle at (x, y), looking right"""
+    a.oval(x, y, 4.3, 3.8, fur)
+    for ex in (x - 4, x + 2):
+        a.rect(int(ex), int(y) - 4, 2, 2, fur); a.dot(int(ex) + (ex > x), int(y) - 5, fur)
+    a.oval(x + 1, y + 1.8, 2.6, 1.6, pale)
+    for ex in (x - 2, x + 2):
+        a.rect(int(ex), int(y) - 1, 1, 2, EYE)
+    a.dot(int(x) + 1, int(y) + 1, NOSE)
+
+
+def cat(step, fur, dark, pale):
+    a = Img(n=CAT_N)
+    a.line(3, 11, 2, 5 + step * 2, fur, 2)
+    a.oval(9, 12.5, 6.2, 3.8, fur)
+    for x in (6, 9):
+        a.rect(x, 9, 1, 3, dark)
+    for x, up in ((4, step), (7, 1 - step), (11, step), (13, 1 - step)):
+        a.rect(x, 15, 2, 3 - up, fur)
+    cat_head(a, 14.5, 9, fur, pale)
     return a.outline()
 
 
-def cat_sit(fur=(232, 150, 60), dark=(180, 100, 40), pale=(250, 225, 190)):
-    a = Img()
-    a.line(9, 27, 3, 26, fur, 3); a.line(3, 26, 3, 21, fur, 3)          # tail curled out behind
-    a.oval(14, 22, 7.5, 8, fur)                                          # haunches
-    a.oval(18, 19, 6, 8, fur)
-    for y in (17, 20, 23):
-        a.rect(8, y, 5, 2, dark)
-    a.rect(19, 22, 3, 8, fur); a.rect(23, 22, 3, 8, fur)                 # straight front legs
-    a.rect(19, 29, 4, 2, pale); a.rect(23, 29, 4, 2, pale)
-    a.oval(22, 11, 6.5, 6, fur)
-    for x in (17, 24):
-        a.rect(x, 4, 4, 3, fur); a.rect(x + 1, 2, 2, 2, fur)
-    a.oval(23, 14, 4, 2.5, pale)
-    a.rect(20, 9, 2, 3, (60, 140, 60)); a.rect(25, 9, 2, 3, (60, 140, 60)); a.rect(23, 13, 2, 1, (200, 90, 90))
+def cat_sit(fur, dark, pale):
+    a = Img(n=CAT_N)
+    a.line(6, 17, 2, 16, fur, 2); a.line(2, 16, 2, 13, fur, 2)           # tail curled out behind
+    a.oval(8.5, 14, 4.5, 4.8, fur)
+    a.oval(11.5, 12, 3.8, 5, fur)
+    for y in (11, 14):
+        a.rect(5, y, 3, 1, dark)
+    for x in (11, 14):                                                    # straight front legs
+        a.rect(x, 13, 2, 5, fur); a.rect(x, 18, 3, 1, pale)
+    cat_head(a, 13.5, 7, fur, pale)
     return a.outline()
 
 
-def cat_point(fur=(232, 150, 60), dark=(180, 100, 40), pale=(250, 225, 190)):
+def cat_point(fur, dark, pale):
     """stretched out like a gun dog: tail straight back, nose forward, one paw up"""
-    a = Img()
-    a.line(1, 16, 8, 18, fur, 3); a.rect(1, 16, 3, 3, pale)              # tail, dead straight
-    a.oval(14, 20, 9, 5, fur)
-    for x in (9, 13, 17):
-        a.rect(x, 15, 2, 5, dark)
-    a.line(8, 22, 5, 28, fur, 3); a.line(12, 23, 12, 28, fur, 3)         # hind legs braced
-    a.line(19, 23, 19, 28, fur, 3)                                       # one front leg down
-    a.line(21, 21, 27, 23, fur, 3); a.line(28, 24, 27, 27, fur, 2)       # the other crooked up
-    a.rect(27, 27, 3, 2, pale)
-    a.oval(24, 17, 5.5, 5, fur)
-    for x in (20, 25):
-        a.rect(x, 11, 3, 3, fur); a.rect(x + 1, 9, 2, 2, fur)
-    a.oval(27, 19, 3.5, 2.2, pale)
-    a.rect(23, 15, 2, 2, (60, 140, 60)); a.rect(27, 15, 2, 2, (60, 140, 60)); a.rect(29, 18, 2, 1, (200, 90, 90))
+    a = Img(n=CAT_N)
+    a.line(1, 10, 5, 11, fur, 2); a.rect(1, 10, 2, 2, pale)              # tail, dead straight
+    a.oval(9, 12.5, 5.5, 3.2, fur)
+    for x in (6, 9):
+        a.rect(x, 10, 1, 3, dark)
+    a.line(5, 14, 3, 17, fur, 2); a.line(8, 15, 8, 17, fur, 2)           # hind legs braced
+    a.line(11, 15, 11, 17, fur, 2)                                       # one front leg down
+    a.line(13, 14, 16, 15, fur, 2); a.rect(16, 17, 2, 1, pale)           # the other crooked up
+    cat_head(a, 14.5, 10, fur, pale)
     return a.outline()
 
 
@@ -307,7 +311,7 @@ os.makedirs(OUT, exist_ok=True)
 save("painter", painter(0), painter(1))
 save("title-painter", title_painter(0), title_painter(1))
 save("title-cat", title_cat(0), title_cat(1))
-save("cat", cat(0), cat(1), cat_sit(), cat_point())
+save("cat", cat(0, **GINGER), cat(1, **GINGER), cat_sit(**GINGER), cat_point(**GINGER))
 grey = dict(fur=(150, 152, 166), dark=(96, 98, 114), pale=(226, 228, 236))
 save("cat-grey", cat(0, **grey), cat(1, **grey), cat_sit(**grey), cat_point(**grey))
 save("bird", bird(0), bird(1))

@@ -167,7 +167,7 @@ begin
     begin
       Pest := PestClass(Kind);
       if Pest <> nil then
-        FSprites.Add(Pest.Spawn(FLevel, Image(Pest.Art), C, R))
+        FSprites.Add(Pest.Spawn(FLevel, Image(Pest.Art, Pest.FrameSize), C, R))
       else if Kind = 'n' then
       begin
         FItem := tlNoisemaker;
@@ -484,7 +484,7 @@ begin
       { stars round the head of one that ran into a sign }
       if Cat.Trapped then
         for K := 0 to 2 do
-          DrawText(Cat.X - 3 + 11 * Cos(FClock * 6 + K * 2.1), Cat.Y + Bar - 26 + 4 * Sin(FClock * 6 + K * 2.1),
+          DrawText(Cat.X - 3 + 11 * Cos(FClock * 6 + K * 2.1), Cat.Y + Bar - 18 + 4 * Sin(FClock * 6 + K * 2.1),
             '*', $FFFFF0A0);
       if not Cat.Looking(X, Y) then Continue;
 
@@ -498,7 +498,7 @@ begin
       FillRect(CX - 1, CY - 5, 2, 10, Cat.Colour);
 
       { and the shout }
-      CX := Cat.X; CY := Cat.Y + Bar - 30;
+      CX := Cat.X; CY := Cat.Y + Bar - 24;
       FillRect(CX - 8, CY - 10, 16, 20, $FF202030);
       FillRect(CX - 7, CY - 9, 14, 18, Cat.Colour);
       FillRect(CX - 2, CY + 9, 4, 4, Cat.Colour);

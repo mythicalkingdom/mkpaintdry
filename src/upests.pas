@@ -20,6 +20,7 @@ type
     constructor Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer); virtual;
     class function Letter: Char; virtual; abstract;
     class function Art: string; virtual; abstract;
+    class function FrameSize: Integer; virtual;    { of its pictures, pixels a side }
     { one step of its life; True when it has just spoiled a square }
     function Think(Dt: Single): Boolean; virtual; abstract;
     { the painter has walked into it; (DX, DY) points away from the painter }
@@ -57,6 +58,7 @@ type
     constructor Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer); override;
     class function Letter: Char; override;
     class function Art: string; override;
+    class function FrameSize: Integer; override;
     function Think(Dt: Single): Boolean; override;
     procedure Shove(DX, DY: Single); override;
     { sizing up its next move: true while it does, with the pixel it has in mind }
@@ -113,6 +115,16 @@ begin
   FrameCount := 1;   { pests choose their own frames }
 end;
 
+class function TPest.FrameSize: Integer;
+begin
+  Result := 32;
+end;
+
+class function TCat.FrameSize: Integer;
+begin
+  Result := 20;
+end;
+
 procedure TPest.Shove(DX, DY: Single);
 begin
 end;
@@ -124,6 +136,7 @@ end;
 constructor TCat.Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer);
 begin
   inherited;
+  HalfW := 6; HalfH := 6;
   FAtX := Round(X / Grain); FAtY := Round(Y / Grain);
   FStepX := X; FStepY := Y;
   FRest := 2;   { a moment's peace at the start }
@@ -319,7 +332,7 @@ begin
   if Timid and not FShoved and (Flock <> nil) then
     for I := 0 to Flock.Count - 1 do
       if (Flock[I] is TCat) and (Flock[I] <> Self) and
-        (Hypot(TCat(Flock[I]).X - X, TCat(Flock[I]).Y - Y) < 24) then
+        (Hypot(TCat(Flock[I]).X - X, TCat(Flock[I]).Y - Y) < 18) then
         Shove(X - TCat(Flock[I]).X + 0.01, Y - TCat(Flock[I]).Y);
   if FRest > 0 then
   begin
