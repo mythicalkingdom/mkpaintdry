@@ -30,6 +30,7 @@ type
     FSwish, FSquelch: Single;       { time until those sounds may be heard again }
     FTool: TTool;
     FSignsHeld: Integer;            { wet paint signs not yet set down }
+    FTrayY: Single;                 { where they wait, below the paths }
     FItemC, FItemR: Integer;        { the tool lying on the ground, FItem = tlNone if none }
     FItem: TTool;
     FItemArmed: Boolean;            { it is picked up when stepped onto, not while stood on }
@@ -140,7 +141,7 @@ end;
 
 procedure TPlay.Load;
 var
-  I: Integer;
+  I, C, R, Lowest: Integer;
   Pest: TPestClass;
 begin
   Unload;
@@ -179,6 +180,11 @@ begin
   FItemArmed := True;
   FTool := tlNone;
   FSignsHeld := FLevel.SignCount;
+  Lowest := 0;
+  for C := 0 to Cols - 1 do
+    for R := 0 to Rows - 1 do
+      if FLevel.PartOf(C, R) >= 0 then Lowest := Max(Lowest, R);
+  FTrayY := Min(ScreenH - 18, (Lowest + 2) * Cell + Bar + 8);
   FTimeLeft := FLevel.TimeLimit;
   FCooldown := 0; FRing := 0;
   FState := stReady;
@@ -452,21 +458,42 @@ begin
 end;
 
 { a little yellow trestle with red stripes }
+{ a little yellow trestle with red stripes, standing at (X, Y); faded for an empty place }
+procedure Trestle(X, Y: Single; Size: Integer; Faded: Boolean);
+var
+  K: Integer;
+  Wood, Rim, Board, Stripe: TColor;
+
+  procedure Part(DX, DY, W, H: Integer; C: TColor);
+  begin
+    FillRect(X + DX * Size, Y + DY * Size, W * Size, H * Size, C);
+  end;
+
+begin
+  if Faded then
+  begin
+    Wood := $50202030; Rim := $50202030; Board := $40202030; Stripe := $30202030;
+  end
+  else
+  begin
+    Wood := $FF5C4030; Rim := $FF202030; Board := $FFF0C848; Stripe := $FFC84030;
+  end;
+  Part(-7, 0, 2, 7, Wood);
+  Part(5, 0, 2, 7, Wood);
+  Part(-9, -7, 18, 9, Rim);
+  Part(-8, -6, 16, 7, Board);
+  for K := 0 to 2 do Part(-6 + K * 5, -6, 2, 7, Stripe);
+end;
+
 procedure TPlay.DrawSigns;
 var
-  I, K: Integer;
-  X, Y: Single;
+  I: Integer;
 begin
   for I := 0 to High(FLevel.Signs) do
-  begin
-    X := FLevel.Signs[I].X * Grain;
-    Y := FLevel.Signs[I].Y * Grain + Bar;
-    FillRect(X - 7, Y, 2, 7, $FF5C4030);
-    FillRect(X + 5, Y, 2, 7, $FF5C4030);
-    FillRect(X - 9, Y - 7, 18, 9, $FF202030);
-    FillRect(X - 8, Y - 6, 16, 7, $FFF0C848);
-    for K := 0 to 2 do FillRect(X - 6 + K * 5, Y - 6, 2, 7, $FFC84030);
-  end;
+    Trestle(FLevel.Signs[I].X * Grain, FLevel.Signs[I].Y * Grain + Bar, 1, False);
+  { the ones still in hand wait below the paths; a shadow marks each one that is out }
+  for I := 0 to FLevel.SignCount - 1 do
+    Trestle(ScreenW div 2 + (2 * I - (FLevel.SignCount - 1)) * 24, FTrayY, 2, I >= FSignsHeld);
 end;
 
 { what a cat has in mind, plain to see: a shout over its head and, in its own colour, a target
@@ -589,7 +616,8 @@ begin
   DrawText(376, 4, Count);
   DrawText(376, 22, IntToStr(Percent) + '%', $FFF0C848);
   DrawText(448, 4, Phase, C);
-  DrawText(448, 22, 'SIGNS ' + IntToStr(FSignsHeld), $FFA8ACB8);
+  { no tool box on a level without a tool }
+  if (FItem = tlNone) and (FTool = tlNone) then Exit;
   DrawText(544, 12, 'TOOL', $FFA8ACB8);
   FrameRect(592, 3, 34, 34, $FFA8ACB8);
   if FTool = tlNoisemaker then Image('noisemaker').Draw(593, 4);
