@@ -38,7 +38,9 @@ type
     FGoalX, FGoalY: Integer;
     FInterest: Single;               { time until it thinks of something else }
     FRest, FStepX, FStepY: Single;   { FStep: where the last paw print was }
+    FPushX, FPushY, FPushed: Integer;   { being sent back to a junction }
     procedure NewIdea;
+    function PushOn: Boolean;
     procedure Choose;
   public
     constructor Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer); override;
@@ -176,6 +178,8 @@ begin
     X := FTargetX * Grain;
     Y := FTargetY * Grain;
     FMoving := False;
+    FAtX := FTargetX; FAtY := FTargetY;
+    if FShoved and PushOn then Exit;
     if FShoved then FRest := 1.5 else if Random < 0.01 then FRest := Random * 1.2;
     FShoved := False;
   end
@@ -197,20 +201,38 @@ begin
   end;
 end;
 
-{ pushed up to two squares, as far as the way is clear }
+{ a pushed cat keeps going, round any bend, until it reaches a junction }
+function TCat.PushOn: Boolean;
+
+  function Go(AX, AY: Integer): Boolean;
+  begin
+    Result := Level.Open(FAtX + AX, FAtY + AY);
+    if not Result then Exit;
+    FPushX := AX; FPushY := AY;
+    FTargetX := FAtX + AX;
+    FTargetY := FAtY + AY;
+    FMoving := True;
+    Inc(FPushed);
+  end;
+
+begin
+  Result := False;
+  if ((FAtX * Grain) mod Cell = Cell div 2) and ((FAtY * Grain) mod Cell = Cell div 2) and
+    (FPushed > 1) and Level.Junction(FAtX * Grain div Cell, FAtY * Grain div Cell) then Exit;
+  if FPushed > 60 then Exit;
+  Result := Go(FPushX, FPushY) or Go(FPushY, FPushX) or Go(-FPushY, -FPushX);
+end;
+
+{ sent off along the path, away from the painter; PushOn carries it to the junction }
 procedure TCat.Shove(DX, DY: Single);
 
   function Try_(StepX, StepY: Integer): Boolean;
-  var
-    N: Integer;
   begin
-    N := 0;
-    if (StepX <> 0) or (StepY <> 0) then
-      while (N < 2 * Cell div Grain) and Level.Open(FAtX + (N + 1) * StepX, FAtY + (N + 1) * StepY) do Inc(N);
-    Result := N > 0;
+    Result := ((StepX <> 0) or (StepY <> 0)) and Level.Open(FAtX + StepX, FAtY + StepY);
     if not Result then Exit;
-    FTargetX := FAtX + N * StepX;
-    FTargetY := FAtY + N * StepY;
+    FPushX := StepX; FPushY := StepY; FPushed := 1;
+    FTargetX := FAtX + StepX;
+    FTargetY := FAtY + StepY;
     FMoving := True;
     FShoved := True;
     FRest := 0;

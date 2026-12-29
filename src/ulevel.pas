@@ -1,4 +1,4 @@
-{ The rules of the paint, with no drawing in them, so that they can be tested. }
+{ The rules of the paths and the paint, with no drawing in them, so that they can be tested. }
 unit ulevel;
 
 {$mode objfpc}{$H+}
@@ -11,8 +11,8 @@ uses
 const
   Cols = 40;
   Rows = 20;
-  Cell = 16;                 { pixels: the grain of barriers and of the area's shape }
-  Barriers = ['#', 'T', 'R'];
+  Cell = 16;                 { pixels: the width of a path, and the grain of the map }
+  Scenery = ['#', 'T', 'R'];
 
   { paint is kept in patches much finer than a square, so it lies exactly where the brush went }
   Sub = 8;                            { patches along a square's side }
@@ -20,21 +20,21 @@ const
   PCols = Cols * Sub;
   PRows = Rows * Sub;
 
-  { barriers are much slimmer than their squares: walls are strips, bushes and rocks small lumps,
-    and neighbours of a kind join up.  The rest of the square is open. }
-  WallHalf = 3;                       { half a wall's thickness, pixels }
-  LumpRadius = 5;                     { a bush or a rock }
   Width = Cols * Cell;                { the whole map in pixels }
   Height = Rows * Cell;
 
-  { animals on foot find their way between points a few pixels apart, wherever a body the size of
-    the painter's fits }
+  { scenery is slimmer than its square, and neighbours of a kind join up }
+  WallHalf = 3;                       { half a wall's thickness, pixels }
+  LumpRadius = 5;                     { a bush or a rock }
+
+  { animals find their way between points a few pixels apart along the middles of the paths }
   Grain = 4;
   NodesX = Width div Grain;
   NodesY = Height div Grain;
-  BodyHalf = 6;
 
-  BrushBehind = 16;                   { from the painter's middle to the brush's }
+  TrailBehind = 10;          { from the painter to the brush, measured back along the way walked }
+  TrailKept = TrailBehind + 1;
+  LateTurn = 5;              { pixels past a junction at which a turn is still taken }
   { True: the brush going over wet paint starts it drying again.  False (on trial): it is left alone. }
   WetResets = False;
 
@@ -49,10 +49,19 @@ type
 
   TLevel = class
   private
-    FSolid: array[0..Width - 1, 0..Height - 1] of Boolean;
-    FArea: array[0..Cols - 1, 0..Rows - 1] of Boolean;   { squares with something to paint }
+    FSolid: array[0..Width - 1, 0..Height - 1] of Boolean;  { the scenery's outlines }
+    FLane: array[0..Cols - 1, 0..Rows - 1] of Boolean;      { a path runs here }
+    FPart: array[0..Cols - 1, 0..Rows - 1] of Integer;      { which piece of the job, -1 none }
+    FParts: Integer;
     FOpen: array[0..NodesX - 1, 0..NodesY - 1] of Boolean;
-    procedure Shape;
+    FTrailX, FTrailY: array[0..TrailKept - 1] of Single;    { where the painter has been }
+    FTrailN: Integer;
+    procedure ShapeScenery;
+    procedure ShapePaths;
+    procedure Divide;
+    function OnLane(PX, PY: Integer): Boolean;
+    function Finished(NeedDry: Boolean): Integer;
+    function Dab(BX, BY: Single): Integer;
   public
     Name: string;
     { all set by the level file }
@@ -60,23 +69,29 @@ type
     PainterSpeed, CatSpeed, BirdSpeed: Single;   { pixels a second }
     BrushWide: Integer;       { across the round brush head, pixels }
     Cover: Integer;           { percent of a square that must be painted for it to count }
-    Ground: array[0..Rows - 1] of string;   { '.' and barriers }
+    Ground: array[0..Rows - 1] of string;   { '.' and scenery }
     Paint: array[0..PCols - 1, 0..PRows - 1] of TPaint;
     Age: array[0..PCols - 1, 0..PRows - 1] of Single;   { of the coat, or of the mark }
     StartC, StartR: Integer;
     Spawns: array of TSpawn;
+    BrushX, BrushY, BrushDX, BrushDY: Single;    { the dragged brush, and its heading }
     constructor Parse(const Text: string);
-    { squares }
-    function Barrier(C, R: Integer): Boolean;        { a square with a barrier in it }
-    { pixels: is there barrier here, or the edge of the world? }
+    { pixels: is there scenery here? }
     function Solid(PX, PY: Integer): Boolean;
-    function BoxHits(X, Y, HalfW, HalfH: Single): Boolean;
-    function WetSquare(C, R: Integer): Boolean;      { any wet paint in it }
-    { points, Grain pixels apart: can a body stand there?  the nearest such to a pixel; and the
-      next one on a shortest way round the barriers (False when already there or no way) }
+
+    { paths }
+    function Way(C, R, DX, DY: Integer): Boolean;    { does the path go on that way? }
+    function Ways(C, R: Integer): Integer;           { how many ways it does }
+    function Junction(C, R: Integer): Boolean;       { anything but the middle of a stretch }
+    { walk Dist pixels keeping to the paths; (DirX, DirY) is the way being walked and
+      (WantX, WantY) the way asked for, taken at the next chance }
+    procedure LaneMove(var X, Y: Single; var DirX, DirY: Integer; WantX, WantY: Integer; Dist: Single);
+    { points, Grain pixels apart, along the paths: is one there?  the nearest to a pixel; and the
+      next on a shortest way (False when already there or no way) }
     function Open(X, Y: Integer): Boolean;
     function NearestOpen(PX, PY: Single; out X, Y: Integer): Boolean;
     function StepToward(X, Y, GoalX, GoalY: Integer; out NextX, NextY: Integer): Boolean;
+
     { patches }
     function IsWet(X, Y: Integer): Boolean;
     function IsDry(X, Y: Integer): Boolean;
@@ -85,47 +100,64 @@ type
     { the brush on one patch: a fresh coat, to dry from the start.  True when it was needed. }
     function Coat(X, Y: Integer): Boolean;
     function Spoil(X, Y: Integer; Mark: TPaint): Boolean;   { only wet paint can be }
-    { pixels: the brush of a painter at (PX, PY) walking in direction (DX, DY); patches filled }
-    function Brush(PX, PY, DX, DY: Single): Integer;
+    { the brush dragged after a painter now at pixel (PX, PY); patches filled }
+    function Drag(PX, PY: Single): Integer;
     { pixels: marks left on wet paint; True if any showed }
     function Paw(PX, PY: Single): Boolean;
     function Mess(PX, PY: Single): Boolean;
-    { squares: a square counts when Cover percent of it is painted and nothing has spoiled it }
-    function HasPaintArea(C, R: Integer): Boolean;
+
+    { squares of path: one counts when Cover percent of it is painted and nothing has spoiled it }
+    function WetSquare(C, R: Integer): Boolean;      { any wet paint in it }
     function SquarePainted(C, R: Integer): Boolean;
     function SquareDry(C, R: Integer): Boolean;
-    function Squares: Integer;                       { to be painted }
-    function SquaresPainted: Integer;
-    function SquaresDry: Integer;
-    function Done: Boolean;                          { every square counts and is dry }
+    { the job is counted in parts: each stretch between junctions, and each junction, all of
+      whose squares must count }
+    function Parts: Integer;
+    function PartsPainted: Integer;
+    function PartsDry: Integer;
+    function PartOf(C, R: Integer): Integer;
+    function Done: Boolean;                          { every part is painted and dry }
     procedure Dry(Dt: Single);
-    function Total: Integer;
+    function Total: Integer;                         { patches }
     function DryCount: Integer;
     function MissingCount: Integer;                  { patches still needing paint }
   end;
 
 implementation
 
+const
+  DC: array[0..3] of Integer = (-1, 1, 0, 0);
+  DR: array[0..3] of Integer = (0, 0, -1, 1);
+
 constructor TLevel.Parse(const Text: string);
 var
   Lines: TStringList;
-  I, C, Row, SX, SY: Integer;
+  I, C, Row: Integer;
   S, Key, Value: string;
   InMap, Started: Boolean;
   Ch: Char;
+
+  procedure Spawn(AKind: Char);
+  begin
+    SetLength(Spawns, Length(Spawns) + 1);
+    Spawns[High(Spawns)].Kind := AKind;
+    Spawns[High(Spawns)].C := C;
+    Spawns[High(Spawns)].R := Row;
+  end;
+
 begin
   Lines := TStringList.Create;
   try
     Lines.Text := Text;
     InMap := False; Started := False;
     Row := 0;
-    TimeLimit := 30;
-    DryTime := 10;
-    PainterSpeed := 180;
+    TimeLimit := 40;
+    DryTime := 6;
+    PainterSpeed := 120;
     CatSpeed := 40;
     BirdSpeed := 55;
     Cover := 75;
-    BrushWide := 24;
+    BrushWide := 18;
     for I := 0 to Lines.Count - 1 do
     begin
       S := Trim(Lines[I]);
@@ -157,75 +189,40 @@ begin
       for C := 0 to Cols - 1 do
       begin
         Ch := S[C + 1];
-        if Ch in Barriers then Ground[Row][C + 1] := Ch
-        else if Ch = 'p' then
-        begin
-          for SX := 0 to Sub - 1 do
-            for SY := 0 to Sub - 1 do
-              Paint[C * Sub + SX, Row * Sub + SY] := ptBare;
-        end
+        { the painter, the cat and the tool all start on a path }
+        if Ch in ['p', '@', 'c', 'n'] then FLane[C, Row] := True;
+        if Ch in Scenery then Ground[Row][C + 1] := Ch
         else if Ch = '@' then
         begin
           StartC := C; StartR := Row;
           Started := True;
         end
-        else if Ch <> '.' then
-        begin
-          SetLength(Spawns, Length(Spawns) + 1);
-          Spawns[High(Spawns)].Kind := Ch;
-          Spawns[High(Spawns)].C := C;
-          Spawns[High(Spawns)].R := Row;
-        end;
+        else if (Ch <> '.') and (Ch <> 'p') then Spawn(Ch);
       end;
       Inc(Row);
     end;
     if Row <> Rows then raise Exception.Create('level: rows are missing from the map');
     if not Started then raise Exception.Create('level: no painter start (@)');
-    Shape;
-    if Total = 0 then raise Exception.Create('level: nothing to paint');
+    ShapeScenery;
+    ShapePaths;
+    Divide;
   finally
     Lines.Free;
   end;
 end;
 
-function InPatches(X, Y: Integer): Boolean;
-begin
-  Result := (X >= 0) and (Y >= 0) and (X < PCols) and (Y < PRows);
-end;
-
-function TLevel.Barrier(C, R: Integer): Boolean;
-begin
-  Result := (C < 0) or (R < 0) or (C >= Cols) or (R >= Rows) or (Ground[R][C + 1] in Barriers);
-end;
-
-{ Work out the barriers' outlines, and let the area run round those that stand within it
-  (two or more of their neighbours are to be painted). }
-procedure TLevel.Shape;
-const
-  DC: array[0..3] of Integer = (-1, 1, 0, 0);
-  DR: array[0..3] of Integer = (0, 0, -1, 1);
+procedure TLevel.ShapeScenery;
 var
-  C, R, X, Y, I, Around: Integer;
+  C, R, X, Y, I: Integer;
   Kind: Char;
   Radius, PX, PY: Single;
   Hit: Boolean;
-  Inside: array[0..Cols - 1, 0..Rows - 1] of Boolean;
 begin
   for C := 0 to Cols - 1 do
     for R := 0 to Rows - 1 do
     begin
-      Around := 0;
-      for I := 0 to 3 do
-        if (C + DC[I] >= 0) and (C + DC[I] < Cols) and (R + DR[I] >= 0) and (R + DR[I] < Rows) and
-          (Paint[(C + DC[I]) * Sub, (R + DR[I]) * Sub] = ptBare) then Inc(Around);
-      Inside[C, R] := Barrier(C, R) and (Around >= 2);
-    end;
-
-  for C := 0 to Cols - 1 do
-    for R := 0 to Rows - 1 do
-    begin
-      if not Barrier(C, R) then Continue;
       Kind := Ground[R][C + 1];
+      if not (Kind in Scenery) then Continue;
       if Kind = '#' then Radius := WallHalf else Radius := LumpRadius;
       for X := 0 to Cell - 1 do
         for Y := 0 to Cell - 1 do
@@ -241,46 +238,159 @@ begin
           FSolid[C * Cell + X, R * Cell + Y] := Hit;
         end;
     end;
+end;
 
-  { a patch is paintable unless the barrier covers all of it }
+{ Paths a square wide with rounded bends and ends, and the points along their middles. }
+procedure TLevel.ShapePaths;
+var
+  C, R, X, Y, I: Integer;
+  PX, PY: Single;
+  Hit: Boolean;
+begin
   for X := 0 to PCols - 1 do
     for Y := 0 to PRows - 1 do
     begin
-      if Inside[X div Sub, Y div Sub] then
-        if not (Solid(X * Patch, Y * Patch) and Solid(X * Patch + 1, Y * Patch) and
-          Solid(X * Patch, Y * Patch + 1) and Solid(X * Patch + 1, Y * Patch + 1)) then
-          Paint[X, Y] := ptBare;
-      if Paint[X, Y] <> ptNone then FArea[X div Sub, Y div Sub] := True;
+      C := X div Sub; R := Y div Sub;
+      if not FLane[C, R] then Continue;
+      PX := (X mod Sub) * Patch + Patch / 2 - Cell / 2;
+      PY := (Y mod Sub) * Patch + Patch / 2 - Cell / 2;
+      Hit := Sqr(PX) + Sqr(PY) <= Sqr(Cell / 2);
+      for I := 0 to 3 do
+        if Way(C, R, DC[I], DR[I]) and (PX * DC[I] + PY * DR[I] >= 0) then Hit := True;
+      if Hit then Paint[X, Y] := ptBare;
     end;
-
   for X := 0 to NodesX - 1 do
     for Y := 0 to NodesY - 1 do
-      FOpen[X, Y] := not BoxHits(X * Grain, Y * Grain, BodyHalf, BodyHalf);
+      FOpen[X, Y] := OnLane(X * Grain, Y * Grain);
+end;
+
+{ on the middle line of a path? }
+function TLevel.OnLane(PX, PY: Integer): Boolean;
+var
+  C, R, LX, LY: Integer;
+begin
+  C := PX div Cell; R := PY div Cell;
+  if (C >= Cols) or (R >= Rows) or not FLane[C, R] then Exit(False);
+  LX := PX mod Cell - Cell div 2;
+  LY := PY mod Cell - Cell div 2;
+  Result := ((LX = 0) and (LY = 0)) or ((LY = 0) and Way(C, R, Sign(LX), 0)) or
+    ((LX = 0) and Way(C, R, 0, Sign(LY)));
+end;
+
+function TLevel.Way(C, R, DX, DY: Integer): Boolean;
+begin
+  Result := ((DX <> 0) or (DY <> 0)) and (C >= 0) and (R >= 0) and (C < Cols) and (R < Rows) and
+    (C + DX >= 0) and (R + DY >= 0) and (C + DX < Cols) and (R + DY < Rows) and
+    FLane[C, R] and FLane[C + DX, R + DY];
+end;
+
+function TLevel.Ways(C, R: Integer): Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  for I := 0 to 3 do
+    if Way(C, R, DC[I], DR[I]) then Inc(Result);
+end;
+
+function TLevel.Junction(C, R: Integer): Boolean;
+begin
+  Result := Ways(C, R) <> 2;
+end;
+
+{ number the parts of the job }
+procedure TLevel.Divide;
+var
+  C, R: Integer;
+
+  procedure Spread(AC, AR: Integer);
+  var
+    I: Integer;
+  begin
+    if (FPart[AC, AR] >= 0) or Junction(AC, AR) then Exit;
+    FPart[AC, AR] := FParts;
+    for I := 0 to 3 do
+      if Way(AC, AR, DC[I], DR[I]) then Spread(AC + DC[I], AR + DR[I]);
+  end;
+
+begin
+  FillChar(FPart, SizeOf(FPart), $FF);
+  FParts := 0;
+  for C := 0 to Cols - 1 do
+    for R := 0 to Rows - 1 do
+    begin
+      if not FLane[C, R] or (FPart[C, R] >= 0) then Continue;
+      if Junction(C, R) then FPart[C, R] := FParts else Spread(C, R);
+      Inc(FParts);
+    end;
 end;
 
 function TLevel.Solid(PX, PY: Integer): Boolean;
 begin
-  Result := (PX < 0) or (PY < 0) or (PX >= Width) or (PY >= Height) or FSolid[PX, PY];
+  Result := (PX >= 0) and (PY >= 0) and (PX < Width) and (PY < Height) and FSolid[PX, PY];
 end;
 
-function TLevel.BoxHits(X, Y, HalfW, HalfH: Single): Boolean;
+procedure TLevel.LaneMove(var X, Y: Single; var DirX, DirY: Integer; WantX, WantY: Integer;
+  Dist: Single);
 var
-  PX, PY: Integer;
-begin
-  for PX := Floor(X - HalfW) to Ceil(X + HalfW) - 1 do
-    for PY := Floor(Y - HalfH) to Ceil(Y + HalfH) - 1 do
-      if Solid(PX, PY) then Exit(True);
-  Result := False;
-end;
+  C, R, BackC, BackR, Turns: Integer;
+  D, ToNext, Past: Single;
 
-function TLevel.WetSquare(C, R: Integer): Boolean;
-var
-  X, Y: Integer;
+  procedure Head(AX, AY: Integer);
+  begin
+    DirX := AX; DirY := AY;
+  end;
+
 begin
-  for X := C * Sub to C * Sub + Sub - 1 do
-    for Y := R * Sub to R * Sub + Sub - 1 do
-      if IsWet(X, Y) then Exit(True);
-  Result := False;
+  if (WantX = 0) and (WantY = 0) then Exit;
+  Turns := 0;
+  while (Dist > 0.001) and (Turns < 8) do
+  begin
+    Inc(Turns);
+    C := Floor(X / Cell);
+    R := Floor(Y / Cell);
+    if (Abs(X - (C * Cell + Cell / 2)) < 0.01) and (Abs(Y - (R * Cell + Cell / 2)) < 0.01) then
+    begin
+      if Way(C, R, WantX, WantY) then Head(WantX, WantY)
+      else if not Way(C, R, DirX, DirY) then
+      begin
+        { round a bend without being asked; at a junction, wait to be told }
+        if Junction(C, R) or ((DirX = 0) and (DirY = 0)) then Exit;
+        if (DirX <> 0) and Way(C, R, 0, -1) then Head(0, -1)
+        else if (DirX <> 0) and Way(C, R, 0, 1) then Head(0, 1)
+        else if (DirY <> 0) and Way(C, R, -1, 0) then Head(-1, 0)
+        else if (DirY <> 0) and Way(C, R, 1, 0) then Head(1, 0)
+        else Exit;
+      end;
+      ToNext := Cell;
+    end
+    else
+    begin
+      if (WantX = -DirX) and (WantY = -DirY) then Head(WantX, WantY);
+      { how far to the middle of the next square along }
+      if DirX > 0 then ToNext := Ceil((X - Cell / 2) / Cell) * Cell + Cell / 2 - X
+      else if DirX < 0 then ToNext := X - (Floor((X - Cell / 2) / Cell) * Cell + Cell / 2)
+      else if DirY > 0 then ToNext := Ceil((Y - Cell / 2) / Cell) * Cell + Cell / 2 - Y
+      else ToNext := Y - (Floor((Y - Cell / 2) / Cell) * Cell + Cell / 2);
+      { asked to turn just too late: step back and take it }
+      Past := Cell - ToNext;
+      if (WantX * DirX + WantY * DirY = 0) and (Past <= LateTurn) then
+      begin
+        BackC := Floor((X - DirX * Past) / Cell);
+        BackR := Floor((Y - DirY * Past) / Cell);
+        if Way(BackC, BackR, WantX, WantY) then
+        begin
+          X := BackC * Cell + Cell / 2;
+          Y := BackR * Cell + Cell / 2;
+          Continue;
+        end;
+      end;
+    end;
+    D := Min(Dist, ToNext);
+    X := X + DirX * D;
+    Y := Y + DirY * D;
+    Dist := Dist - D;
+  end;
 end;
 
 function TLevel.Open(X, Y: Integer): Boolean;
@@ -312,9 +422,6 @@ end;
 
 { a flood outwards from the goal until it reaches the walker }
 function TLevel.StepToward(X, Y, GoalX, GoalY: Integer; out NextX, NextY: Integer): Boolean;
-const
-  DX: array[0..3] of Integer = (-1, 1, 0, 0);
-  DY: array[0..3] of Integer = (0, 0, -1, 1);
 var
   Seen: array[0..NodesX - 1, 0..NodesY - 1] of Boolean;
   Queue: array[0..NodesX * NodesY - 1] of Integer;
@@ -333,7 +440,7 @@ begin
     Inc(Head);
     for I := 0 to 3 do
     begin
-      AX := QX + DX[I]; AY := QY + DY[I];
+      AX := QX + DC[I]; AY := QY + DR[I];
       if (AX = X) and (AY = Y) then
       begin
         NextX := QX; NextY := QY;
@@ -345,6 +452,11 @@ begin
       Inc(Tail);
     end;
   end;
+end;
+
+function InPatches(X, Y: Integer): Boolean;
+begin
+  Result := (X >= 0) and (Y >= 0) and (X < PCols) and (Y < PRows);
 end;
 
 function TLevel.IsWet(X, Y: Integer): Boolean;
@@ -387,22 +499,51 @@ begin
   Age[X, Y] := 0;
 end;
 
-function TLevel.Brush(PX, PY, DX, DY: Single): Integer;
+{ every patch whose middle is under the round brush head, so that strokes end and turn roundly }
+function TLevel.Dab(BX, BY: Single): Integer;
 var
-  Len, BX, BY, Reach: Single;
   X, Y: Integer;
+  Reach: Single;
 begin
   Result := 0;
-  Len := Hypot(DX, DY);
-  if Len = 0 then Exit;
-  BX := PX - DX / Len * BrushBehind;
-  BY := PY - DY / Len * BrushBehind;
   Reach := BrushWide / 2;
-  { every patch whose middle is under the round brush head, so that strokes end and turn roundly }
   for X := Floor((BX - Reach) / Patch) to Floor((BX + Reach) / Patch) do
     for Y := Floor((BY - Reach) / Patch) to Floor((BY + Reach) / Patch) do
       if Sqr(X * Patch + Patch / 2 - BX) + Sqr(Y * Patch + Patch / 2 - BY) <= Sqr(Reach) then
         if Coat(X, Y) then Inc(Result);
+end;
+
+{ the trail is kept a pixel apart, so its oldest point is TrailBehind pixels back round any bend }
+function TLevel.Drag(PX, PY: Single): Integer;
+var
+  Len, LX, LY: Single;
+  Oldest: Integer;
+
+  procedure Keep(AX, AY: Single);
+  begin
+    FTrailX[FTrailN mod TrailKept] := AX;
+    FTrailY[FTrailN mod TrailKept] := AY;
+    Inc(FTrailN);
+  end;
+
+begin
+  Result := 0;
+  if FTrailN = 0 then Keep(PX, PY);
+  repeat
+    LX := FTrailX[(FTrailN - 1) mod TrailKept];
+    LY := FTrailY[(FTrailN - 1) mod TrailKept];
+    Len := Hypot(PX - LX, PY - LY);
+    if Len < 1 then Break;
+    Keep(LX + (PX - LX) / Len, LY + (PY - LY) / Len);
+    Oldest := Max(0, FTrailN - TrailKept);
+    BrushX := FTrailX[Oldest mod TrailKept];
+    BrushY := FTrailY[Oldest mod TrailKept];
+    BrushDX := FTrailX[Min(FTrailN - 1, Oldest + 4) mod TrailKept] - BrushX;
+    BrushDY := FTrailY[Min(FTrailN - 1, Oldest + 4) mod TrailKept] - BrushY;
+    Inc(Result, Dab(BrushX, BrushY));
+  until False;
+  { the end of a blind path gets painted by standing on it }
+  if Ways(Floor(PX / Cell), Floor(PY / Cell)) = 1 then Inc(Result, Dab(PX, PY));
 end;
 
 { spoil the wet patches in an oval, Long pixels along (DX, DY) and Wide across }
@@ -448,9 +589,14 @@ begin
   end;
 end;
 
-function TLevel.HasPaintArea(C, R: Integer): Boolean;
+function TLevel.WetSquare(C, R: Integer): Boolean;
+var
+  X, Y: Integer;
 begin
-  Result := FArea[C, R];
+  for X := C * Sub to C * Sub + Sub - 1 do
+    for Y := R * Sub to R * Sub + Sub - 1 do
+      if IsWet(X, Y) then Exit(True);
+  Result := False;
 end;
 
 { how much of a square's paintable part is painted (or painted and dry), and whether it counts }
@@ -483,39 +629,49 @@ begin
   Result := Counts(Self, C, R, True);
 end;
 
-function TLevel.Squares: Integer;
-var
-  C, R: Integer;
+function TLevel.PartOf(C, R: Integer): Integer;
 begin
-  Result := 0;
-  for C := 0 to Cols - 1 do
-    for R := 0 to Rows - 1 do
-      if HasPaintArea(C, R) then Inc(Result);
+  Result := FPart[C, R];
 end;
 
-function TLevel.SquaresPainted: Integer;
-var
-  C, R: Integer;
+function TLevel.Parts: Integer;
 begin
-  Result := 0;
-  for C := 0 to Cols - 1 do
-    for R := 0 to Rows - 1 do
-      if SquarePainted(C, R) then Inc(Result);
+  Result := FParts;
 end;
 
-function TLevel.SquaresDry: Integer;
+{ parts all of whose squares count }
+function TLevel.Finished(NeedDry: Boolean): Integer;
 var
-  C, R: Integer;
+  Bad: array of Boolean;
+  C, R, I: Integer;
+  Ok: Boolean;
 begin
-  Result := 0;
+  SetLength(Bad, FParts);
   for C := 0 to Cols - 1 do
     for R := 0 to Rows - 1 do
-      if SquareDry(C, R) then Inc(Result);
+      if FPart[C, R] >= 0 then
+      begin
+        if NeedDry then Ok := SquareDry(C, R) else Ok := SquarePainted(C, R);
+        if not Ok then Bad[FPart[C, R]] := True;
+      end;
+  Result := 0;
+  for I := 0 to FParts - 1 do
+    if not Bad[I] then Inc(Result);
+end;
+
+function TLevel.PartsPainted: Integer;
+begin
+  Result := Finished(False);
+end;
+
+function TLevel.PartsDry: Integer;
+begin
+  Result := Finished(True);
 end;
 
 function TLevel.Done: Boolean;
 begin
-  Result := SquaresDry = Squares;
+  Result := PartsDry = Parts;
 end;
 
 procedure TLevel.Dry(Dt: Single);

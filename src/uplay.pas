@@ -23,6 +23,7 @@ type
     FSprites: TSpriteList;
     FPainter: TSprite;
     FDirX, FDirY: Single;           { the way the painter last walked }
+    FLaneX, FLaneY: Integer;        { the way being walked along the paths }
     FWall: PSDL_Texture;            { the paint: one texel a patch }
     FBarriers: PSDL_Texture;        { walls, bushes and rocks, one texel a pixel }
     FTexels: array of LongWord;
@@ -36,8 +37,7 @@ type
     FTimeLeft, FWait, FCooldown, FRing, FClock, FRingX, FRingY: Single;
     FBrush, FPrints, FNoise, FPickUp, FWin, FLose: TSound;
     function Image(const Name: string; Size: Integer = 32): TImage;
-    procedure MovePainter(Dt: Single);
-    procedure RoundCorner(DX, DY, Dt: Single);
+    procedure FollowPath(Dt: Single);
     procedure Load;
     procedure Unload;
     procedure Play_(Dt: Single);
@@ -142,7 +142,7 @@ begin
   FLevel := TLevel.Parse(LevelText(FNumber));
   FMap := TTileMap.Create(FLevel.Ground, Cell);
   FMap.SetImage('.', Image('grass', Cell));
-  { grass everywhere; the barriers are drawn over it as shapes of their own }
+  { grass everywhere; the scenery is drawn over it as shapes of its own }
   FMap.SetImage('#', Image('grass', Cell));
   FMap.SetImage('T', Image('grass', Cell));
   FMap.SetImage('R', Image('grass', Cell));
@@ -151,10 +151,11 @@ begin
   FSprites := TSpriteList.Create;
   FPainter := FSprites.Add(TSprite.Create(Image('painter'), FMap.CentreOf(FLevel.StartC),
     FMap.CentreOf(FLevel.StartR)));
-  { slimmer than a square, to get through one square gaps }
+  { what the animals bump into }
   FPainter.HalfW := 6;
   FPainter.HalfH := 6;
   FDirX := 1; FDirY := 0;
+  FLaneX := 0; FLaneY := 0;
   FItem := tlNone;
   for I := 0 to High(FLevel.Spawns) do
     with FLevel.Spawns[I] do
@@ -207,57 +208,26 @@ begin
     if FSprites[I] is TPest then TPest(FSprites[I]).Scare(FTool, FRingX, FRingY);
 end;
 
-{ Walking straight into a corner that is nearly missed: step aside and round it. }
-{ a pixel at a time, each way by itself, so it slides along whatever it meets }
-procedure TPlay.MovePainter(Dt: Single);
-
-  procedure Step(var Pos: Single; Delta: Single; Across: Boolean);
-  var
-    D: Single;
-    Hit: Boolean;
-  begin
-    while Delta <> 0 do
-    begin
-      D := Sign(Delta) * Min(1, Abs(Delta));
-      if Across then Hit := FLevel.BoxHits(Pos + D, FPainter.Y, FPainter.HalfW, FPainter.HalfH)
-      else Hit := FLevel.BoxHits(FPainter.X, Pos + D, FPainter.HalfW, FPainter.HalfH);
-      if Hit then Exit;
-      Pos := Pos + D;
-      Delta := Delta - D;
-    end;
-  end;
-
-begin
-  Step(FPainter.X, FPainter.VX * Dt, True);
-  Step(FPainter.Y, FPainter.VY * Dt, False);
-end;
-
-procedure TPlay.RoundCorner(DX, DY, Dt: Single);
+{ the painter keeps to the middle of the path, and turns at junctions as asked }
+procedure TPlay.FollowPath(Dt: Single);
 var
-  Off, Side: Integer;
-  AX, AY: Single;
+  WX, WY: Integer;
+  X, Y: Single;
 begin
-  if (DX <> 0) = (DY <> 0) then Exit;   { only when walking straight }
-  for Off := 1 to 9 do
-    for Side := 0 to 1 do
-    begin
-      AX := 0; AY := 0;
-      if DX <> 0 then AY := Off * (2 * Side - 1) else AX := Off * (2 * Side - 1);
-      if not FLevel.BoxHits(FPainter.X + AX + Sign(DX) * 2, FPainter.Y + AY + Sign(DY) * 2,
-        FPainter.HalfW, FPainter.HalfH) then
-      begin
-        FPainter.VX := Sign(AX) * FLevel.PainterSpeed;
-        FPainter.VY := Sign(AY) * FLevel.PainterSpeed;
-        MovePainter(Dt);
-        Exit;
-      end;
-    end;
+  WX := Sign(AxisX);
+  WY := Sign(AxisY);
+  { two ways held at once: the one that would be a turn }
+  if (WX <> 0) and (WY <> 0) then
+    if FLaneX <> 0 then WX := 0 else WY := 0;
+  X := FPainter.X; Y := FPainter.Y;
+  FLevel.LaneMove(X, Y, FLaneX, FLaneY, WX, WY, FLevel.PainterSpeed * Dt);
+  FPainter.X := X; FPainter.Y := Y;
 end;
 
 procedure TPlay.Play_(Dt: Single);
 var
   I: Integer;
-  Gap, OldX, OldY, DX, DY, Len: Single;
+  Gap, OldX, OldY, DX: Single;
   Pest: TPest;
   Swap: TTool;
 begin
@@ -267,19 +237,9 @@ begin
   if FSwish > 0 then FSwish := FSwish - Dt;
   if FSquelch > 0 then FSquelch := FSquelch - Dt;
 
-  { the same pace in every direction }
   DX := AxisX;
-  DY := AxisY;
-  Len := Hypot(DX, DY);
-  if Len > 1 then
-  begin
-    DX := DX / Len;
-    DY := DY / Len;
-  end;
-  FPainter.VX := DX * FLevel.PainterSpeed;
-  FPainter.VY := DY * FLevel.PainterSpeed;
   OldX := FPainter.X; OldY := FPainter.Y;
-  MovePainter(Dt);
+  FollowPath(Dt);
   if DX < 0 then FPainter.FlipX := True;
   if DX > 0 then FPainter.FlipX := False;
 
@@ -289,17 +249,15 @@ begin
     FDirX := FPainter.X - OldX;
     FDirY := FPainter.Y - OldY;
     FPainter.Frame := Trunc(FClock * 8) and 1;
-    if (FLevel.Brush(FPainter.X, FPainter.Y, FDirX, FDirY) > 0) and (FSwish <= 0) then
+    I := FLevel.Drag(FPainter.X, FPainter.Y);
+    if (I > 0) and (FSwish <= 0) then
     begin
       FBrush.Play;
       FSwish := 0.2;
     end;
   end
   else
-  begin
     FPainter.Frame := 0;
-    RoundCorner(DX, DY, Dt);
-  end;
 
   { one tool at a time: picking one up leaves the other in its place }
   Gap := Hypot(FPainter.X - FMap.CentreOf(FItemC), FPainter.Y - FMap.CentreOf(FItemR));
@@ -374,7 +332,7 @@ begin
   end;
 end;
 
-{ the wall as one picture: nothing shows where the patches are until paint is on them }
+{ the paths as one picture: nothing shows where the patches are until paint is on them }
 procedure TPlay.DrawPaint;
 var
   X, Y, I, S: Integer;
@@ -385,10 +343,10 @@ var
 
   function Open_(AX, AY: Integer): Boolean;   { plain ground }
   begin
-    Result := (FLevel.Paint[AX, AY] = ptNone) and not FLevel.Solid(AX * Patch + 1, AY * Patch + 1);
+    Result := FLevel.Paint[AX, AY] = ptNone;
   end;
 
-  function Edge: Boolean;   { the rim of the area to be painted }
+  function Edge: Boolean;   { the rim of the paths }
   begin
     Result := (X = 0) or (Y = 0) or (X = PCols - 1) or (Y = PRows - 1);
     if not Result then
@@ -398,7 +356,7 @@ var
 begin
   { when nearly done, the spots still to do blink }
   Hunt := (FState = stPlaying) and
-    ((FLevel.Squares - FLevel.SquaresPainted) * 6 <= FLevel.Squares) and (Trunc(FClock * 3) and 1 = 0);
+    ((FLevel.Parts - FLevel.PartsPainted) * 6 <= FLevel.Parts) and (Trunc(FClock * 3) and 1 = 0);
   I := 0;
   for Y := 0 to PRows - 1 do
     for X := 0 to PCols - 1 do
@@ -472,15 +430,26 @@ end;
 procedure TPlay.DrawBrush;
 var
   DX, DY, Len, X, Y, Half: Single;
-  I: Integer;
+  I, Steps: Integer;
 begin
   Len := Hypot(FDirX, FDirY);
   DX := FDirX / Len;
   DY := FDirY / Len;
-  for I := 3 to BrushBehind - 2 do
-    Disc(FPainter.X - DX * I, FPainter.Y - DY * I + Bar, 1.6, $FFAA7846);
-  X := FPainter.X - DX * BrushBehind;
-  Y := FPainter.Y - DY * BrushBehind + Bar;
+  X := FPainter.X - DX * TrailBehind;
+  Y := FPainter.Y - DY * TrailBehind;
+  { once dragged, it follows round the bends }
+  if Hypot(FLevel.BrushDX, FLevel.BrushDY) > 0 then
+  begin
+    X := FLevel.BrushX;
+    Y := FLevel.BrushY;
+    Len := Hypot(FLevel.BrushDX, FLevel.BrushDY);
+    DX := FLevel.BrushDX / Len;
+    DY := FLevel.BrushDY / Len;
+  end;
+  Steps := Round(Hypot(X - FPainter.X, Y - FPainter.Y));
+  for I := 3 to Steps - 2 do
+    Disc(FPainter.X + (X - FPainter.X) * I / Steps, FPainter.Y + (Y - FPainter.Y) * I / Steps + Bar, 1.6, $FFAA7846);
+  Y := Y + Bar;
   Half := FLevel.BrushWide / 2 - 3;
   for I := -Round(Half) to Round(Half) do Disc(X - DY * I + DX * 2, Y + DX * I + DY * 2, 3, $FFBEBEC8);
   for I := -Round(Half) to Round(Half) do Disc(X - DY * I - DX * 2, Y + DX * I - DY * 2, 3, StageColour[0]);
@@ -488,8 +457,8 @@ end;
 
 function TPlay.Percent: Integer;
 begin
-  { rounded down, so 100 means every square }
-  Result := FLevel.SquaresDry * 100 div FLevel.Squares;
+  { rounded down, so 100 means every part }
+  Result := FLevel.PartsDry * 100 div FLevel.Parts;
 end;
 
 procedure TPlay.DrawStatus;

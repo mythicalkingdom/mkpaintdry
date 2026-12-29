@@ -58,9 +58,9 @@ begin
   Clear($FF202030);
   S := Trunc(FClock / 2) mod 4;
   DrawTextCentered(64, 'WATCHING PAINT DRY', StageColour[S], 4);
-  FPainter.Draw(ScreenW div 2 - 124, 142, Trunc(FClock * 2) and 1);
+  FPainter.Draw(ScreenW div 2 - 108, 142, Trunc(FClock * 2) and 1);
   { the cat sits by, as if butter would not melt }
-  FCat.Draw(ScreenW div 2 - 4, 146, Trunc(FClock * 1.3) and 1);
+  FCat.Draw(ScreenW div 2 - 18, 142, Trunc(FClock * 1.3) and 1);
   DrawTextCentered(296, 'tap or press space');
 end;
 

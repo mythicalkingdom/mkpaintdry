@@ -152,16 +152,18 @@ def cap(x0, y0, x1, y1, r):                # thick line with round ends
 
 
 class Fine:
-    def __init__(self):
+    def __init__(self, scale=1.0, ox=0.0, oy=0.0):
+        self.scale, self.ox, self.oy = scale, ox, oy
         self.n = TITLE_N * TITLE_SS
         self.p = [[None] * self.n for _ in range(self.n)]
 
     def fill(self, shape, c, grow=0):
         x0, y0, x1, y1, inside = shape
-        k = TITLE_SS
+        k, s, ox, oy = TITLE_SS, self.scale, self.ox, self.oy
+        x0, x1, y0, y1 = x0 * s + ox, x1 * s + ox, y0 * s + oy, y1 * s + oy
         for j in range(max(0, int((y0 - grow) * k)), min(self.n, int((y1 + grow) * k) + 1)):
             for i in range(max(0, int((x0 - grow) * k)), min(self.n, int((x1 + grow) * k) + 1)):
-                if inside((i + .5) / k, (j + .5) / k, grow):
+                if inside(((i + .5) / k - ox) / s, ((j + .5) / k - oy) / s, grow / s):
                     self.p[j][i] = c
 
     def part(self, c, *shapes):
@@ -233,7 +235,8 @@ def tri(a, b, c):                           # a triangle, corners clockwise on t
 
 def title_cat(step):
     """sitting, all smiles: butter would not melt"""
-    f = Fine()
+    size = .65                       # a cat beside a man; feet on the same line as the painter's
+    f = Fine(size, 64 * (1 - size), 123 - 121 * size)
     fur, dark, pale, pink = (232, 150, 60), (184, 104, 42), (252, 232, 200), (232, 132, 136)
     # the tail swishes
     tip = (112 - step * 8, 62 - step * 2)
@@ -261,7 +264,7 @@ def title_cat(step):
     for a, b in (((64, 60), (64, 64)), ((64, 64), (57, 65)), ((64, 64), (71, 65))):
         f.fill(cap(a[0], a[1], b[0], b[1], 1), INK)
     for x0, y0, x1, y1 in ((47, 61, 22, 57), (47, 65, 23, 68), (81, 61, 106, 57), (81, 65, 105, 68)):
-        f.fill(cap(x0, y0, x1, y1, .7), (255, 250, 236))
+        f.fill(cap(x0, y0, x1, y1, .9), (255, 250, 236))
     return f.shrink()
 
 
