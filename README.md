@@ -11,15 +11,23 @@ Built on the [mkgame](mkgame) engine (a git submodule), for desktop and Android.
 
 Arrows, gamepad or the left half of a touch screen to walk. Space or the right half uses the tool you carry.
 
+Each level has two parts. First **paint** every path before the time runs out; the animals are lazy
+while you do, a good moment to learn their ways. Then **guard** it until your last coat is dry.
+Paint dries from the moment it is laid, so what you paint first is safe soonest, and everything must
+be clean at the end.
+
 - You keep to the paths. Bends are followed for you; at a junction, choose your way.
 - The brush drags behind you. Each stretch from one junction to the next counts only when all of it
-  is painted and dry, with no paw prints or mess on it.
-- A coat goes purple, blue, teal, then yellow when dry. Animals cannot harm dry paint, and you can
-  walk over your own paint without disturbing it.
-- The cat comes after you or after your wet paint, as the fancy takes it. Walk into it and it runs
+  is painted, with no paw prints or mess on it.
+- A coat goes purple, blue, teal, then yellow when dry. Animals cannot harm dry paint.
+  Touched-up paint needs a little time to dry, so damage near the end is costly.
+- A cat looks before it goes: watch for the `!` and the orange frame. The ginger one mostly follows
+  you; the grey one goes for wet paint and keeps away from the ginger. Walk into either and it runs
   back to a junction.
-- The bird flies over everything and leaves messes. Only the noisemaker moves it.
-- You carry one tool; picking up another leaves the first in its place.
+- **Wet paint signs** (X, gamepad B, or upper right of the screen) stop cats. Press where you stand to
+  set one down, and again beside it to pick it up.
+- The bird flies over everything and leaves messes. Only the noisemaker moves it, and it takes a while
+  to recharge (Space, gamepad A, or lower right of the screen).
 
 ## Making levels
 

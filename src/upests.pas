@@ -7,7 +7,7 @@ unit upests;
 interface
 
 uses
-  Math, mgGfx, mgSprite, ulevel;
+  Math, Types, mgGfx, mgSprite, ulevel;
 
 type
   TTool = (tlNone, tlNoisemaker);
@@ -15,6 +15,7 @@ type
   TPest = class(TSprite)
   public
     Level: TLevel;
+    Flock: TSpriteList;           { everyone on the field, for those who mind each other }
     PainterX, PainterY: Single;   { where the painter is, told before each Think }
     constructor Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer); virtual;
     class function Letter: Char; virtual; abstract;
@@ -28,7 +29,7 @@ type
   end;
   TPestClass = class of TPest;
 
-  { Heads for the painter or for wet paint, whichever takes its fancy, and leaves paw prints.
+  { The ginger cat.  Heads for the painter, now and then for wet paint, and leaves paw prints.
     Can be pushed. }
   TCat = class(TPest)
   private
@@ -37,10 +38,16 @@ type
     FAfterPaint: Boolean;            { else after the painter }
     FGoalX, FGoalY: Integer;
     FInterest: Single;               { time until it thinks of something else }
+    FLook: Single;                   { eyeing where it means to go }
     FRest, FStepX, FStepY: Single;   { FStep: where the last paw print was }
     FPushX, FPushY, FPushed: Integer;   { being sent back to a junction }
     procedure NewIdea;
     function PushOn: Boolean;
+    function Apart(PX, PY: Single): Single;   { from the nearest other cat or where it is bound }
+  protected
+    function PaintTaste: Single; virtual;     { how often wet paint wins over the painter }
+    function Timid: Boolean; virtual;         { backs off from another cat }
+  private
     procedure Choose;
   public
     constructor Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer); override;
@@ -48,6 +55,18 @@ type
     class function Art: string; override;
     function Think(Dt: Single): Boolean; override;
     procedure Shove(DX, DY: Single); override;
+    { sizing up its next move: true while it does, with the pixel it has in mind }
+    function Looking(out AtX, AtY: Single): Boolean;
+  end;
+
+  { The grey cat.  Loves wet paint, well away from the ginger one, which it does not care for. }
+  TGreyCat = class(TCat)
+  protected
+    function PaintTaste: Single; override;
+    function Timid: Boolean; override;
+  public
+    class function Letter: Char; override;
+    class function Art: string; override;
   end;
 
   { Flies over everything and drops messes on wet paint.  Only noise moves it. }
@@ -110,42 +129,104 @@ begin
   Result := 'cat';
 end;
 
-{ the painter, or some spot of wet paint if there is any }
+function TCat.PaintTaste: Single;
+begin
+  Result := 0.2;
+end;
+
+function TCat.Timid: Boolean;
+begin
+  Result := False;
+end;
+
+function TGreyCat.PaintTaste: Single;
+begin
+  Result := 0.85;
+end;
+
+function TGreyCat.Timid: Boolean;
+begin
+  Result := True;
+end;
+
+class function TGreyCat.Letter: Char;
+begin
+  Result := 'g';
+end;
+
+class function TGreyCat.Art: string;
+begin
+  Result := 'cat-grey';
+end;
+
+function TCat.Apart(PX, PY: Single): Single;
+var
+  I: Integer;
+  Other: TCat;
+begin
+  Result := Width;
+  if Flock = nil then Exit;
+  for I := 0 to Flock.Count - 1 do
+    if (Flock[I] is TCat) and (Flock[I] <> Self) then
+    begin
+      Other := TCat(Flock[I]);
+      Result := Min(Result, Hypot(Other.X - PX, Other.Y - PY));
+      Result := Min(Result, Hypot(Other.FGoalX * Grain - PX, Other.FGoalY * Grain - PY));
+    end;
+end;
+
+{ the painter, or a spot of wet paint if there is any: of a few, the one furthest from other cats }
 procedure TCat.NewIdea;
 var
-  PX, PY, Found, WetX, WetY: Integer;
+  PX, PY, N, I, J: Integer;
+  Wet: array of TPoint;
+  Best, D: Single;
+  Pick: TPoint;
 begin
   FInterest := 3 + Random * 4;
-  FAfterPaint := Random < 0.5;
+  FLook := 0.9;
+  FAfterPaint := Random < PaintTaste;
   if not FAfterPaint then Exit;
-  Found := 0;
-  WetX := 0; WetY := 0;
+  SetLength(Wet, PCols * PRows);
+  N := 0;
   for PX := 0 to PCols - 1 do
     for PY := 0 to PRows - 1 do
       if Level.IsWet(PX, PY) then
       begin
-        { each wet patch as likely as any other }
-        Inc(Found);
-        if Random(Found) = 0 then
-        begin
-          WetX := PX;
-          WetY := PY;
-        end;
+        Wet[N] := Point(PX * Patch, PY * Patch);
+        Inc(N);
       end;
-  FAfterPaint := (Found > 0) and Level.NearestOpen(WetX * Patch, WetY * Patch, FGoalX, FGoalY);
+  FAfterPaint := N > 0;
+  if not FAfterPaint then Exit;
+  Best := -1;
+  Pick := Wet[0];
+  for I := 1 to 8 do
+  begin
+    J := Random(N);
+    D := Apart(Wet[J].X, Wet[J].Y);
+    if D > Best then
+    begin
+      Best := D;
+      Pick := Wet[J];
+    end;
+  end;
+  FAfterPaint := Level.NearestOpen(Pick.X, Pick.Y, FGoalX, FGoalY);
 end;
 
 { the next point on the way to whatever it is after }
 procedure TCat.Choose;
 var
   Tries, NX, NY: Integer;
+  Fresh: Boolean;
 begin
   for Tries := 1 to 2 do
   begin
-    if FInterest <= 0 then NewIdea;
+    Fresh := FInterest <= 0;
+    if Fresh then NewIdea;
     if not FAfterPaint then Level.NearestOpen(PainterX, PainterY, FGoalX, FGoalY);
     if Level.StepToward(FAtX, FAtY, FGoalX, FGoalY, NX, NY) then
     begin
+      if Fresh then Exit;   { it looks before it goes }
       FTargetX := NX;
       FTargetY := NY;
       FMoving := True;
@@ -153,17 +234,55 @@ begin
     end;
     FInterest := 0;   { got there, or cannot: think again }
   end;
+  { shut off by signs from what it wants: somewhere it can get to will do }
+  FLook := 0;
+  for Tries := 1 to 30 do
+  begin
+    NX := Random(NodesX); NY := Random(NodesY);
+    while not Level.Open(NX, NY) do
+    begin
+      NX := Random(NodesX); NY := Random(NodesY);
+    end;
+    FGoalX := NX; FGoalY := NY;
+    if Level.StepToward(FAtX, FAtY, NX, NY, NX, NY) then
+    begin
+      FAfterPaint := True;
+      FInterest := 2;
+      Exit;
+    end;
+  end;
+  FRest := 1;   { nowhere to go: sit }
+end;
+
+function TCat.Looking(out AtX, AtY: Single): Boolean;
+begin
+  AtX := FGoalX * Grain;
+  AtY := FGoalY * Grain;
+  Result := (FLook > 0) and (FRest <= 0) and not FMoving;
 end;
 
 function TCat.Think(Dt: Single): Boolean;
 var
   DX, DY, Dist, Step: Single;
+  I: Integer;
 begin
   Result := False;
   FInterest := FInterest - Dt;
+  { no love lost: the timid one makes off }
+  if Timid and not FShoved and (Flock <> nil) then
+    for I := 0 to Flock.Count - 1 do
+      if (Flock[I] is TCat) and (Flock[I] <> Self) and
+        (Hypot(TCat(Flock[I]).X - X, TCat(Flock[I]).Y - Y) < 24) then
+        Shove(X - TCat(Flock[I]).X + 0.01, Y - TCat(Flock[I]).Y);
   if FRest > 0 then
   begin
     FRest := FRest - Dt;
+    Exit;
+  end;
+  if not FMoving and (FLook > 0) then
+  begin
+    FLook := FLook - Dt;
+    if FGoalX * Grain <> X then FlipX := FGoalX * Grain < X;
     Exit;
   end;
   if not FMoving then Choose;
@@ -172,7 +291,7 @@ begin
   DX := FTargetX * Grain - X;
   DY := FTargetY * Grain - Y;
   Dist := Hypot(DX, DY);
-  if FShoved then Step := 200 * Dt else Step := Level.CatSpeed * Dt;
+  if FShoved then Step := 200 * Dt else Step := Level.CatSpeed * Level.Pace * Dt;
   if Dist <= Step then
   begin
     X := FTargetX * Grain;
@@ -236,6 +355,8 @@ procedure TCat.Shove(DX, DY: Single);
     FMoving := True;
     FShoved := True;
     FRest := 0;
+    FLook := 0;
+    FInterest := 0;
   end;
 
 begin
@@ -299,7 +420,7 @@ begin
   DX := FGoX - X;
   DY := FGoY - Y;
   Dist := Hypot(DX, DY);
-  if FAway > 0 then Step := 220 * Dt else Step := Level.BirdSpeed * Dt;
+  if FAway > 0 then Step := 220 * Dt else Step := Level.BirdSpeed * Level.Pace * Dt;
   if Dist > Step then
   begin
     X := X + DX / Dist * Step;
@@ -311,7 +432,7 @@ begin
     if FWait <= 0 then
     begin
       Result := Level.Mess(X, Y);
-      if Result then FWait := 5;
+      if Result then FWait := 5 / Max(Level.Pace, 0.1);
     end;
     Choose;
   end;
@@ -331,7 +452,7 @@ begin
 end;
 
 const
-  Kinds: array[0..1] of TPestClass = (TCat, TBird);
+  Kinds: array[0..2] of TPestClass = (TCat, TGreyCat, TBird);
 
 function PestClass(Letter: Char): TPestClass;
 var

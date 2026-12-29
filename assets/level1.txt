@@ -1,6 +1,11 @@
 # One level per file: level1.txt, level2.txt ...  They are played in order.
 #
-#   time = seconds allowed      dry = seconds for a coat to dry
+#   Each level has two parts: paint every path, then guard it while it dries.
+#   time = seconds allowed to paint
+#   dry = seconds for a coat to dry, from the moment it is laid; guarding lasts until the last is dry
+#   touchup = seconds for paint touched up while guarding to dry
+#   lazy = percent of their speed the animals have while you paint
+#   signs = wet paint signs       recharge = seconds between uses of a tool
 #   painter, cat, bird = speeds in pixels a second
 #   brush = width of the brush in pixels
 #   cover = percent of a square of path that must be painted for it to count
@@ -8,14 +13,18 @@
 # The map is 40 x 20 squares of 16 pixels.
 #   p  path to paint, one square wide: leave two squares of ground between paths side by side
 #   @  where the painter starts (on a path)
-#   c  cat, n  noisemaker (tool): each stands on a path        b  bird (anywhere)
+#   c  ginger cat, g  grey cat, n  noisemaker (tool): each stands on a path        b  bird (anywhere)
 #   .  ground         #  wall   T  bush   R  rock      (scenery)
 #
 # A stretch of path from one junction to the next counts only when all of it is painted and dry.
 # A bend is not a junction.  Loops give ways round the cat; blind ends make traps.
 name Garden Paths
 time 40
-dry 6
+dry 20
+touchup 6
+lazy 50
+signs 2
+recharge 8
 painter 120
 cat 40
 bird 55
@@ -36,7 +45,7 @@ map
 ............pppppp....pppppp...b........
 ............p.........p....p............
 .......R....p.........p....p............
-............@ppppppppppppppp............
+............@ppppppppppppppg............
 .................................T......
 ........................................
 ..............T...............R.........

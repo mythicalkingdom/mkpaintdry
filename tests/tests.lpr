@@ -22,7 +22,7 @@ var
   I: Integer;
   S: string;
 begin
-  Result := 'time 40' + LineEnding + 'dry 6' + LineEnding + 'map' + LineEnding;
+  Result := 'time 40' + LineEnding + 'dry 20' + LineEnding + 'touchup 6' + LineEnding + 'map' + LineEnding;
   for I := 0 to Rows - 1 do
   begin
     if I <= High(Top) then S := Top[I] else S := '';
@@ -173,21 +173,52 @@ begin
   Check((C = 26) and (R = 14) and (I = 36), 'there by a shortest way: ' + IntToStr(I));
   L.Free;
 
-  { the brush trails, paint dries, marks only take while wet }
+  { the brush trails; paint dries from the moment it is laid }
   L := Ring;
   Walk(8, 40);
   Check(L.SquarePainted(1, 0) and not L.SquarePainted(3, 0), 'the brush trails the painter');
-  Check(not L.SquareDry(1, 0) and (L.Stage(12, 4) = 0), 'wet');
-  L.Dry(3);
-  Check(L.Stage(12, 4) > 0, 'drying');
-  Walk(40, 8);
-  Check((L.Stage(12, 4) = 0) = WetResets, 'painting over wet paint');
-  L.Dry(10);
-  Check(L.SquareDry(1, 0) and not L.Spoil(12, 4, ptPaws), 'dry, and safe from animals');
+  Check(L.Stage(12, 4) = 0, 'fresh');
+  Check(L.Paw(24, 8) and not L.SquarePainted(1, 0), 'a paw print spoils it');
+  Walk(8, 40);
+  Check(L.SquarePainted(1, 0), 'and can be painted over');
+  L.Dry(8);
+  Check(L.Stage(12, 4) = 1, 'drying while still painting');
+  L.Dry(13);
+  Check(L.SquareDry(1, 0) and (L.Stage(12, 4) = 3) and not L.Spoil(12, 4, ptPaws), 'dry, and safe');
+  Check(not L.Done, 'but not all painted');
   L.Free;
+
+  { guarding lasts until the newest paint is dry; a touch-up is quicker }
   L := Ring;
   Walk(8, 40);
-  Check(L.Paw(24, 8) and not L.SquarePainted(1, 0), 'a paw print spoils wet paint');
+  L.Dry(15);
+  Walk(40, 104);
+  Check(L.Pace < 1, 'lazy while painting');
+  L.StartGuard;
+  Check(L.Guarding and (L.Pace = 1) and (Abs(L.WetFor - 20) < 0.1), 'guarding');
+  L.Dry(6);
+  Check(L.SquareDry(1, 0) and not L.SquareDry(5, 0), 'the old paint is dry first');
+  Check(L.Paw(88, 8), 'the new can still be spoiled');
+  Walk(72, 104);
+  L.Dry(6.1);
+  Check(L.IsDry(88 div Patch, 10 div Patch) and not L.SquareDry(5, 0),
+    'touched up paint dries in its own time, the older paint around it in its own');
+  L.Dry(8);
+  Check(L.SquareDry(5, 0) and L.SquareDry(4, 0), 'all dry in the end');
+  L.Free;
+
+  { a wet paint sign stops animals, and can be taken back }
+  L := Ring;
+  C := 2; R := 2;
+  Check(L.StepToward(C, R, 26, 2, NC, NR), 'a way along the top');
+  L.PlaceSign(8, 2);
+  Check(not L.Open(8, 2) and not L.Open(10, 2) and L.Open(11, 2), 'the sign closes the path there');
+  I := 0;
+  while L.StepToward(C, R, 26, 2, NC, NR) and (I < 200) do begin C := NC; R := NR; Inc(I); end;
+  Check((C = 26) and (I > 24), 'round the other way: ' + IntToStr(I));
+  L.PlaceSign(2, 8);
+  Check(not L.StepToward(2, 2, 26, 2, NC, NR), 'two signs can shut it in');
+  Check(not L.TakeSign(100, 100) and L.TakeSign(32, 8) and L.Open(8, 2) and (Length(L.Signs) = 1), 'taken back');
   L.Free;
 
   Lines := TStringList.Create;
@@ -199,9 +230,12 @@ begin
     Took := Bot(L);
     Check(L.PartsPainted = L.Parts, Format('level %d: everything can be painted (%d of %d)',
       [N, L.PartsPainted, L.Parts]));
-    WriteLn(Format('level %d: the bot paints it in %.1f s; with %.0f s to dry that is %.1f of %.0f s',
-      [N, Took, L.DryTime, Took + L.DryTime, L.TimeLimit]));
-    Check(Took + L.DryTime < L.TimeLimit * 0.8, Format('level %d: enough time, with a margin for the animals', [N]));
+    WriteLn(Format('level %d: the bot paints it in %.1f of %.0f s; then up to %.0f s of guarding',
+      [N, Took, L.TimeLimit, L.DryTime]));
+    Check(Took < L.TimeLimit * 0.8, Format('level %d: enough time, with a margin for the animals', [N]));
+    L.StartGuard;
+    L.Dry(L.WetFor + 0.01);
+    Check(L.Done, Format('level %d: left alone, it all dries', [N]));
     L.Free;
     Inc(N);
   end;

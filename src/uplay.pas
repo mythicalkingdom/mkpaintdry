@@ -13,7 +13,7 @@ const
   StageColour: array[0..3] of TColor = ($FF7438A8, $FF3C64C8, $FF2CA0A4, $FFF0C848);
 
 type
-  TState = (stReady, stPlaying, stWon, stLost);
+  TState = (stReady, stPlaying, stInspect, stWon, stLost);
 
   TPlay = class(TScene)
   private
@@ -29,6 +29,7 @@ type
     FTexels: array of LongWord;
     FSwish, FSquelch: Single;       { time until those sounds may be heard again }
     FTool: TTool;
+    FSignsHeld: Integer;            { wet paint signs not yet set down }
     FItemC, FItemR: Integer;        { the tool lying on the ground, FItem = tlNone if none }
     FItem: TTool;
     FItemArmed: Boolean;            { it is picked up when stepped onto, not while stood on }
@@ -42,6 +43,9 @@ type
     procedure Unload;
     procedure Play_(Dt: Single);
     procedure UseTool;
+    procedure UseSign;
+    procedure DrawSigns;
+    procedure DrawIntentions;
     procedure MakeBarriers;
     procedure DrawPaint;
     procedure DrawField;
@@ -81,6 +85,7 @@ constructor TPlay.Create;
 begin
   inherited;
   FNumber := 1;
+  TouchAlt := True;     { upper right of a touch screen: signs }
   FLives := Lives;
 end;
 
@@ -173,6 +178,7 @@ begin
     end;
   FItemArmed := True;
   FTool := tlNone;
+  FSignsHeld := FLevel.SignCount;
   FTimeLeft := FLevel.TimeLimit;
   FCooldown := 0; FRing := 0;
   FState := stReady;
@@ -200,12 +206,29 @@ var
   I: Integer;
 begin
   if (FTool = tlNone) or (FCooldown > 0) then Exit;
-  FCooldown := 2;
+  FCooldown := FLevel.Recharge;
   FRing := 0.4;
   FRingX := FPainter.X; FRingY := FPainter.Y;
   FNoise.Play;
   for I := 0 to FSprites.Count - 1 do
     if FSprites[I] is TPest then TPest(FSprites[I]).Scare(FTool, FRingX, FRingY);
+end;
+
+{ pick up the sign underfoot, or else set one down }
+procedure TPlay.UseSign;
+var
+  X, Y: Integer;
+begin
+  if FLevel.TakeSign(FPainter.X, FPainter.Y) then
+    Inc(FSignsHeld)
+  else if (FSignsHeld > 0) and FLevel.NearestOpen(FPainter.X, FPainter.Y, X, Y) then
+  begin
+    FLevel.PlaceSign(X, Y);
+    Dec(FSignsHeld);
+  end
+  else
+    Exit;
+  FPickUp.Play;
 end;
 
 { the painter keeps to the middle of the path, and turns at junctions as asked }
@@ -272,12 +295,14 @@ begin
   end;
 
   if Pressed(btFire) then UseTool;
+  if Pressed(btAlt) then UseSign;
 
   for I := 0 to FSprites.Count - 1 do
     if FSprites[I] is TPest then
     begin
       Pest := TPest(FSprites[I]);
       if Pest.Overlaps(FPainter) then Pest.Shove(Pest.X - FPainter.X, Pest.Y - FPainter.Y);
+      Pest.Flock := FSprites;
       Pest.PainterX := FPainter.X;
       Pest.PainterY := FPainter.Y;
       if Pest.Think(Dt) and (FSquelch <= 0) then
@@ -287,7 +312,16 @@ begin
       end;
     end;
 
-  if FLevel.Done then
+  if not FLevel.Guarding and (FLevel.PartsPainted = FLevel.Parts) then
+  begin
+    { all painted: a breath, then guard it }
+    FLevel.StartGuard;
+    FTimeLeft := FLevel.WetFor + 0.1;
+    FState := stInspect;
+    FWait := 2;
+    FWin.Play;
+  end
+  else if FLevel.Done then
   begin
     FState := stWon;
     FWait := 1;
@@ -317,6 +351,8 @@ begin
       if Go or ((FWait <= 0) and ((AxisX <> 0) or (AxisY <> 0))) then FState := stPlaying;
     stPlaying:
       Play_(Dt);
+    stInspect:
+      if FWait <= 0 then FState := stPlaying;
     stWon:
       if Go then
         if LevelText(FNumber + 1) <> '' then
@@ -355,8 +391,10 @@ var
 
 begin
   { when nearly done, the spots still to do blink }
+  { while guarding, any damage blinks }
   Hunt := (FState = stPlaying) and
-    ((FLevel.Parts - FLevel.PartsPainted) * 6 <= FLevel.Parts) and (Trunc(FClock * 3) and 1 = 0);
+    (FLevel.Guarding or ((FLevel.Parts - FLevel.PartsPainted) * 6 <= FLevel.Parts)) and
+    (Trunc(FClock * 3) and 1 = 0);
   I := 0;
   for Y := 0 to PRows - 1 do
     for X := 0 to PCols - 1 do
@@ -402,13 +440,54 @@ begin
     Image('noisemaker').Draw(FMap.CentreOf(FItemC) - 16, FMap.CentreOf(FItemR) - 16 + Bar);
   { a brush that is above the painter on screen goes underneath }
   if FDirY > 0 then DrawBrush;
+  DrawSigns;
   FSprites.Draw;
+  DrawIntentions;
   if FDirY <= 0 then DrawBrush;
   if FRing > 0 then
   begin
     Radius := NoiseRange * (1 - FRing / 0.4);
     FrameRect(FRingX - Radius, FRingY + Bar - Radius, 2 * Radius, 2 * Radius, $C0FFFFFF);
   end;
+end;
+
+{ a little yellow trestle with red stripes }
+procedure TPlay.DrawSigns;
+var
+  I, K: Integer;
+  X, Y: Single;
+begin
+  for I := 0 to High(FLevel.Signs) do
+  begin
+    X := FLevel.Signs[I].X * Grain;
+    Y := FLevel.Signs[I].Y * Grain + Bar;
+    FillRect(X - 7, Y, 2, 7, $FF5C4030);
+    FillRect(X + 5, Y, 2, 7, $FF5C4030);
+    FillRect(X - 9, Y - 7, 18, 9, $FF202030);
+    FillRect(X - 8, Y - 6, 16, 7, $FFF0C848);
+    for K := 0 to 2 do FillRect(X - 6 + K * 5, Y - 6, 2, 7, $FFC84030);
+  end;
+end;
+
+{ what a cat has in mind: a mark over it, and a blinking frame where it is looking }
+procedure TPlay.DrawIntentions;
+var
+  I: Integer;
+  X, Y: Single;
+  Cat: TCat;
+begin
+  for I := 0 to FSprites.Count - 1 do
+    if FSprites[I] is TCat then
+    begin
+      Cat := TCat(FSprites[I]);
+      if not Cat.Looking(X, Y) then Continue;
+      DrawText(Cat.X - 3, Cat.Y + Bar - 28, '!', $FFFFF0A0);
+      if Trunc(FClock * 8) and 1 = 0 then
+      begin
+        FrameRect(X - 9, Y + Bar - 9, 18, 18, $FFFF8830);
+        FrameRect(X - 8, Y + Bar - 8, 16, 16, $FFFF8830);
+      end;
+    end;
 end;
 
 { a filled circle, row by row }
@@ -458,13 +537,15 @@ end;
 function TPlay.Percent: Integer;
 begin
   { rounded down, so 100 means every part }
-  Result := FLevel.PartsDry * 100 div FLevel.Parts;
+  if FLevel.Guarding then Result := FLevel.PartsDry * 100 div FLevel.Parts
+  else Result := FLevel.PartsPainted * 100 div FLevel.Parts;
 end;
 
 procedure TPlay.DrawStatus;
 var
   I: Integer;
   C: TColor;
+  Phase, Count: string;
 begin
   FillRect(0, 0, ScreenW, Bar, $FF202030);
   DrawText(8, 4, FLevel.Name);
@@ -475,16 +556,30 @@ begin
   for I := 0 to 3 do FillRect(152 + I * 20, 22, 18, 12, StageColour[I]);
 
   C := $FFFFFFFF;
-  if (FTimeLeft < FLevel.DryTime + 8) and (Trunc(FClock * 4) and 1 = 0) then C := $FFF06050;
+  if FLevel.Guarding then C := $FF80D0FF
+  else if (FTimeLeft < 8) and (Trunc(FClock * 4) and 1 = 0) then C := $FFF06050;
   DrawText(ScreenW div 2 - 24, 4, Format('%3d', [Ceil(FTimeLeft)]), C, 2);
 
-  DrawText(376, 4, 'DRY');
+  if FLevel.Guarding then
+  begin
+    Phase := 'GUARD';
+    Count := 'DRY';
+  end
+  else
+  begin
+    Phase := 'PAINT';
+    Count := 'DONE';
+  end;
+  DrawText(376, 4, Count);
   DrawText(376, 22, IntToStr(Percent) + '%', $FFF0C848);
-  if (FState = stPlaying) and (FTimeLeft < FLevel.DryTime + 8) and (FLevel.DryCount < FLevel.Total) then
-    DrawText(448, 12, 'LAST COAT!', C);
+  DrawText(448, 4, Phase, C);
+  DrawText(448, 22, 'SIGNS ' + IntToStr(FSignsHeld), $FFA8ACB8);
   DrawText(544, 12, 'TOOL', $FFA8ACB8);
   FrameRect(592, 3, 34, 34, $FFA8ACB8);
   if FTool = tlNoisemaker then Image('noisemaker').Draw(593, 4);
+  { greyed while it recharges, clearing from the top }
+  if FCooldown > 0 then
+    FillRect(593, 36 - Round(32 * FCooldown / FLevel.Recharge), 32, Round(32 * FCooldown / FLevel.Recharge), $C0202030);
 end;
 
 procedure TPlay.Message_(const Head, Line: string);
@@ -502,12 +597,14 @@ begin
   DrawField;
   DrawStatus;
   case FState of
-    stReady: Message_('Level ' + IntToStr(FNumber), 'Get it all dry. Tap, press space or walk.');
+    stReady: Message_('Level ' + IntToStr(FNumber), 'Paint it all, then guard it. X: wet paint sign');
+    stInspect: Message_('ALL PAINTED', 'now keep it clean until it dries');
     stWon:
       if LevelText(FNumber + 1) <> '' then Message_('DRY!', 'on to the next wall')
       else Message_('ALL DRY!', 'that was the last level');
     stLost:
-      if FLives > 0 then Message_('TIME UP', 'try again')
+      if (FLives > 0) and FLevel.Guarding then Message_('NOT CLEAN', 'failed the inspection; try again')
+      else if FLives > 0 then Message_('TIME UP', 'try again')
       else Message_('GAME OVER', 'fired');
   end;
 end;

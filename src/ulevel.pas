@@ -35,8 +35,7 @@ const
   TrailBehind = 10;          { from the painter to the brush, measured back along the way walked }
   TrailKept = TrailBehind + 1;
   LateTurn = 5;              { pixels past a junction at which a turn is still taken }
-  { True: the brush going over wet paint starts it drying again.  False (on trial): it is left alone. }
-  WetResets = False;
+  SignHalf = 2;              { walking points a wet paint sign closes on each side of itself }
 
 type
   { ptNone: not to be painted.  The last three need another coat. }
@@ -56,6 +55,8 @@ type
     FOpen: array[0..NodesX - 1, 0..NodesY - 1] of Boolean;
     FTrailX, FTrailY: array[0..TrailKept - 1] of Single;    { where the painter has been }
     FTrailN: Integer;
+    FBlocked: array[0..NodesX - 1, 0..NodesY - 1] of Byte;   { signs closing each point }
+    procedure Close(X, Y, By: Integer);
     procedure ShapeScenery;
     procedure ShapePaths;
     procedure Divide;
@@ -65,13 +66,20 @@ type
   public
     Name: string;
     { all set by the level file }
-    TimeLimit, DryTime: Single;
+    TimeLimit: Single;        { to paint everything }
+    DryTime: Single;          { for a coat to dry; it dries from the moment it is laid }
+    TouchUp: Single;          { the same, for paint touched up while guarding }
+    Lazy: Integer;            { percent of their speed the animals have while you paint }
+    SignCount: Integer;       { wet paint signs to start with }
+    Recharge: Single;         { seconds between uses of a tool }
+    Guarding: Boolean;        { the second part: all painted, now keeping it until it is dry }
+    Signs: array of record X, Y: Integer; end;   { walking points }
     PainterSpeed, CatSpeed, BirdSpeed: Single;   { pixels a second }
     BrushWide: Integer;       { across the round brush head, pixels }
     Cover: Integer;           { percent of a square that must be painted for it to count }
     Ground: array[0..Rows - 1] of string;   { '.' and scenery }
     Paint: array[0..PCols - 1, 0..PRows - 1] of TPaint;
-    Age: array[0..PCols - 1, 0..PRows - 1] of Single;   { of the coat, or of the mark }
+    Left: array[0..PCols - 1, 0..PRows - 1] of Single;  { seconds until a coat is dry }
     StartC, StartR: Integer;
     Spawns: array of TSpawn;
     BrushX, BrushY, BrushDX, BrushDY: Single;    { the dragged brush, and its heading }
@@ -91,6 +99,14 @@ type
     function Open(X, Y: Integer): Boolean;
     function NearestOpen(PX, PY: Single; out X, Y: Integer): Boolean;
     function StepToward(X, Y, GoalX, GoalY: Integer; out NextX, NextY: Integer): Boolean;
+
+    { wet paint signs: the painter passes them, animals on foot do not }
+    procedure PlaceSign(X, Y: Integer);
+    function TakeSign(PX, PY: Single): Boolean;     { the one within reach of a pixel, if any }
+    { everything is painted: from here it only has to stay clean until the last coat is dry }
+    procedure StartGuard;
+    function WetFor: Single;                        { seconds until all the paint laid is dry }
+    function Pace: Single;                          { of the animals: 1 when guarding }
 
     { patches }
     function IsWet(X, Y: Integer): Boolean;
@@ -152,7 +168,11 @@ begin
     InMap := False; Started := False;
     Row := 0;
     TimeLimit := 40;
-    DryTime := 6;
+    DryTime := 20;
+    TouchUp := 6;
+    Lazy := 50;
+    SignCount := 2;
+    Recharge := 8;
     PainterSpeed := 120;
     CatSpeed := 40;
     BirdSpeed := 55;
@@ -175,6 +195,10 @@ begin
         if Key = 'name' then Name := Value
         else if Key = 'time' then TimeLimit := StrToInt(Value)
         else if Key = 'dry' then DryTime := StrToInt(Value)
+        else if Key = 'touchup' then TouchUp := StrToInt(Value)
+        else if Key = 'lazy' then Lazy := StrToInt(Value)
+        else if Key = 'signs' then SignCount := StrToInt(Value)
+        else if Key = 'recharge' then Recharge := StrToInt(Value)
         else if Key = 'painter' then PainterSpeed := StrToInt(Value)
         else if Key = 'cat' then CatSpeed := StrToInt(Value)
         else if Key = 'bird' then BirdSpeed := StrToInt(Value)
@@ -190,7 +214,7 @@ begin
       begin
         Ch := S[C + 1];
         { the painter, the cat and the tool all start on a path }
-        if Ch in ['p', '@', 'c', 'n'] then FLane[C, Row] := True;
+        if Ch in ['p', '@', 'c', 'g', 'n'] then FLane[C, Row] := True;
         if Ch in Scenery then Ground[Row][C + 1] := Ch
         else if Ch = '@' then
         begin
@@ -395,7 +419,61 @@ end;
 
 function TLevel.Open(X, Y: Integer): Boolean;
 begin
-  Result := (X >= 0) and (Y >= 0) and (X < NodesX) and (Y < NodesY) and FOpen[X, Y];
+  Result := (X >= 0) and (Y >= 0) and (X < NodesX) and (Y < NodesY) and FOpen[X, Y] and
+    (FBlocked[X, Y] = 0);
+end;
+
+procedure TLevel.Close(X, Y, By: Integer);
+var
+  AX, AY: Integer;
+begin
+  for AX := X - SignHalf to X + SignHalf do
+    for AY := Y - SignHalf to Y + SignHalf do
+      if (Abs(AX - X) + Abs(AY - Y) <= SignHalf) and (AX >= 0) and (AY >= 0) and (AX < NodesX) and
+        (AY < NodesY) then Inc(FBlocked[AX, AY], By);
+end;
+
+procedure TLevel.PlaceSign(X, Y: Integer);
+begin
+  SetLength(Signs, Length(Signs) + 1);
+  Signs[High(Signs)].X := X;
+  Signs[High(Signs)].Y := Y;
+  Close(X, Y, 1);
+end;
+
+function TLevel.TakeSign(PX, PY: Single): Boolean;
+var
+  I, J: Integer;
+begin
+  for I := 0 to High(Signs) do
+    if Hypot(Signs[I].X * Grain - PX, Signs[I].Y * Grain - PY) <= 12 then
+    begin
+      Close(Signs[I].X, Signs[I].Y, -1);
+      for J := I to High(Signs) - 1 do Signs[J] := Signs[J + 1];
+      SetLength(Signs, Length(Signs) - 1);
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+procedure TLevel.StartGuard;
+begin
+  Guarding := True;
+end;
+
+function TLevel.WetFor: Single;
+var
+  X, Y: Integer;
+begin
+  Result := 0;
+  for X := 0 to PCols - 1 do
+    for Y := 0 to PRows - 1 do
+      if Paint[X, Y] = ptCoated then Result := Max(Result, Left[X, Y]);
+end;
+
+function TLevel.Pace: Single;
+begin
+  if Guarding then Result := 1 else Result := Lazy / 100;
 end;
 
 function TLevel.NearestOpen(PX, PY: Single; out X, Y: Integer): Boolean;
@@ -461,18 +539,19 @@ end;
 
 function TLevel.IsWet(X, Y: Integer): Boolean;
 begin
-  Result := InPatches(X, Y) and (Paint[X, Y] = ptCoated) and (Age[X, Y] < DryTime);
+  Result := InPatches(X, Y) and (Paint[X, Y] = ptCoated) and (Left[X, Y] > 0);
 end;
 
 function TLevel.IsDry(X, Y: Integer): Boolean;
 begin
-  Result := InPatches(X, Y) and (Paint[X, Y] = ptCoated) and (Age[X, Y] >= DryTime);
+  Result := InPatches(X, Y) and (Paint[X, Y] = ptCoated) and (Left[X, Y] <= 0);
 end;
 
 function TLevel.Stage(X, Y: Integer): Integer;
 begin
-  if IsDry(X, Y) then Exit(3);
-  Result := Trunc(3 * Age[X, Y] / DryTime);
+  { the colour says how soon it will be safe, in thirds of a coat's drying time }
+  if IsDry(X, Y) or (Paint[X, Y] <> ptCoated) then Exit(3);
+  Result := EnsureRange(Trunc(3 * (1 - Left[X, Y] / DryTime)), 0, 2);
 end;
 
 function TLevel.Unpainted(X, Y: Integer): Boolean;
@@ -483,11 +562,11 @@ end;
 function TLevel.Coat(X, Y: Integer): Boolean;
 begin
   Result := Unpainted(X, Y);
-  { dry paint is always left alone; wet paint is too, unless WetResets }
-  if Result or (WetResets and IsWet(X, Y)) then
+  { painted squares are left alone, wet or dry }
+  if Result then
   begin
     Paint[X, Y] := ptCoated;
-    Age[X, Y] := 0;
+    if Guarding then Left[X, Y] := TouchUp else Left[X, Y] := DryTime;
   end;
 end;
 
@@ -496,7 +575,6 @@ begin
   Result := IsWet(X, Y);
   if not Result then Exit;
   Paint[X, Y] := Mark;
-  Age[X, Y] := 0;
 end;
 
 { every patch whose middle is under the round brush head, so that strokes end and turn roundly }
@@ -671,7 +749,7 @@ end;
 
 function TLevel.Done: Boolean;
 begin
-  Result := PartsDry = Parts;
+  Result := Guarding and (PartsDry = Parts);
 end;
 
 procedure TLevel.Dry(Dt: Single);
@@ -680,7 +758,7 @@ var
 begin
   for X := 0 to PCols - 1 do
     for Y := 0 to PRows - 1 do
-      if Age[X, Y] < DryTime then Age[X, Y] := Age[X, Y] + Dt;
+      if Left[X, Y] > 0 then Left[X, Y] := Left[X, Y] - Dt;
 end;
 
 function TLevel.Total: Integer;

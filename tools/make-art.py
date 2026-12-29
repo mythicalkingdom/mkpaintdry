@@ -73,9 +73,8 @@ def painter(step):
     return a.outline()
 
 
-def cat(step):
+def cat(step, fur=(232, 150, 60), dark=(180, 100, 40), pale=(250, 225, 190)):
     a = Img()
-    fur, dark, pale = (232, 150, 60), (180, 100, 40), (250, 225, 190)
     a.line(5, 18, 3, 8 + step * 3, fur, 3)
     a.oval(14, 20, 10, 6.5, fur)
     for x in (9, 13, 17):
@@ -273,6 +272,8 @@ save("painter", painter(0), painter(1))
 save("title-painter", title_painter(0), title_painter(1))
 save("title-cat", title_cat(0), title_cat(1))
 save("cat", cat(0), cat(1))
+grey = dict(fur=(150, 152, 166), dark=(96, 98, 114), pale=(226, 228, 236))
+save("cat-grey", cat(0, **grey), cat(1, **grey))
 save("bird", bird(0), bird(1))
 save("noisemaker", noisemaker())
 save("grass", grass(1))
