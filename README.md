@@ -18,17 +18,24 @@ Paint dries from the moment it is laid, so what you paint first is safe soonest,
 be clean at the end.
 
 - You keep to the paths. Bends are followed for you; at a junction, choose your way.
+- The course is walled, with exits. Cats wander out on the grass and come back in through them, and
+  you can follow. A cat you push past an exit bolts out of it and sulks there a while. Set a sign while standing at an exit
+  to shut it.
 - The brush drags behind you. Each stretch from one junction to the next counts only when all of it
   is painted, with no paw prints or mess on it.
 - A coat goes purple, blue, teal, then yellow when dry. Animals cannot harm dry paint.
   Touched-up paint needs a little time to dry, so damage near the end is costly.
-- A cat sits down often. Before it takes off it stands, then points like a gun dog, while the `!`
-  and a target show where it is bound. The grey one mostly follows
+- A cat sits down often. Before it takes off it stands, then points like a gun dog, and that is
+  all the warning you get. The grey one mostly follows
   you; the ginger one goes for wet paint and keeps away from the grey. Walk into either and it runs
   back to a junction.
 - **Wet paint signs** (X, gamepad B, or upper right of the screen) stop cats. Press where you stand to
   set one down, and again beside it to pick it up. Push a cat into one and it is trapped for a few
   seconds: it stays put, stars and all.
+- **Tools** may lie out on the grass, so fetching one costs you time. You carry one; picking up
+  another leaves the first in its place.
+- A **saucer of milk** (level 2) is set down with Space. Cats that smell it go and drink, which keeps
+  them out of the way. Once empty it turns up again where you found it.
 - The bird flies over everything and leaves messes. Only the noisemaker moves it, and it takes a while
   to recharge (Space, gamepad A, or lower right of the screen).
 

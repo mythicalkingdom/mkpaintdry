@@ -10,7 +10,7 @@ uses
   Math, Types, mgGfx, mgSprite, ulevel;
 
 type
-  TTool = (tlNone, tlNoisemaker);
+  TTool = (tlNone, tlNoisemaker, tlMilk);
 
   TPest = class(TSprite)
   public
@@ -41,12 +41,15 @@ type
     FInterest: Single;               { time until it thinks of something else }
     FLook: Single;                   { eyeing where it means to go }
     FStamina: Single;                { walking left in it before it sits }
+    FStill: Boolean;                 { has been stopped: its paws mark the spot as it goes }
+    FLured: Boolean;                 { has smelt milk, and can think of nothing else }
     FRoute: TWay;          { the way it showed }
     FTrap: Single;                   { startled by a sign it was pushed into }
     FRest, FStepX, FStepY: Single;   { FStep: where the last paw print was }
     FPushX, FPushY, FPushed: Integer;   { being sent back to a junction }
     procedure NewIdea;
     function PushOn: Boolean;
+    function Lured(Dt: Single): Boolean;     { true while it is at the saucer }
     procedure Trap;
     function Apart(PX, PY: Single): Single;   { from the nearest other cat or where it is bound }
   protected
@@ -62,9 +65,7 @@ type
     function Think(Dt: Single): Boolean; override;
     procedure Shove(DX, DY: Single); override;
     { sizing up its next move: true while it does, with the pixel it has in mind }
-    function Looking(out AtX, AtY: Single): Boolean;
     function Trapped: Boolean;
-    function Colour: LongWord; virtual;
   end;
 
   { The ginger cat.  Loves wet paint, well away from the grey one, which it does not care for. }
@@ -73,7 +74,6 @@ type
     function PaintTaste: Single; override;
     function Timid: Boolean; override;
   public
-    function Colour: LongWord; override;
     class function Letter: Char; override;
     class function Art: string; override;
   end;
@@ -210,6 +210,21 @@ var
 begin
   FInterest := 3 + Random * 4;
   FLook := Level.CatLook;
+  { out through a gate for a stroll on the grass }
+  if (Length(Level.Gates) > 0) and (Random(100) < Level.Roam) then
+    for I := 1 to 200 do
+    begin
+      PX := Random(NodesX); PY := Random(NodesY);
+      if Level.InYard(PX, PY) and Level.Open(PX, PY) and
+        (PX * Grain >= (Level.CourseL - 5) * Cell) and (PX * Grain <= (Level.CourseR + 6) * Cell) and
+        (PY * Grain >= (Level.CourseT - 4) * Cell) and (PY * Grain <= (Level.CourseB + 5) * Cell) then
+      begin
+        FGoalX := PX; FGoalY := PY;
+        FAfterPaint := True;   { a fixed spot, not the painter }
+        FInterest := 60;       { it will get there, sitting down or no }
+        Exit;
+      end;
+    end;
   FAfterPaint := Random < PaintTaste;
   if not FAfterPaint then Exit;
   SetLength(Wet, PCols * PRows);
@@ -251,7 +266,13 @@ begin
     if not FAfterPaint then Level.NearestOpen(PainterX, PainterY, FGoalX, FGoalY);
     if Level.StepToward(FAtX, FAtY, FGoalX, FGoalY, NX, NY) then
     begin
-      if Fresh then
+      if Fresh and Level.InYard(FAtX, FAtY) then
+      begin
+        FInterest := 60;   { new ideas when it gets there }
+        { heading for the course it says so, which gives away the exit; a stroll it does not }
+        if Level.InYard(FGoalX, FGoalY) then FLook := 0;
+      end;
+      if Fresh and (FLook > 0) then
       begin
         FRoute := Level.Route(FAtX, FAtY, FGoalX, FGoalY);
         Exit;   { it looks before it goes }
@@ -265,22 +286,13 @@ begin
   end;
   { shut off by signs from what it wants: somewhere it can get to will do }
   FLook := 0;
-  for Tries := 1 to 30 do
+  if Level.AnyReachable(FAtX, FAtY, FGoalX, FGoalY) then
   begin
-    NX := Random(NodesX); NY := Random(NodesY);
-    while not Level.Open(NX, NY) do
-    begin
-      NX := Random(NodesX); NY := Random(NodesY);
-    end;
-    FGoalX := NX; FGoalY := NY;
-    if Level.StepToward(FAtX, FAtY, NX, NY, NX, NY) then
-    begin
-      FAfterPaint := True;
-      FInterest := 2;
-      Exit;
-    end;
-  end;
-  FRest := 1;   { nowhere to go: sit }
+    FAfterPaint := True;
+    FInterest := 4;
+  end
+  else
+    FRest := 1;   { nowhere to go: sit }
 end;
 
 procedure TCat.Trap;
@@ -293,26 +305,50 @@ begin
   FInterest := 0;
 end;
 
-function TCat.Colour: LongWord;
-begin
-  Result := $FFD8DCF0;
-end;
-
-function TGingerCat.Colour: LongWord;
-begin
-  Result := $FFFF8820;
-end;
-
 function TCat.Trapped: Boolean;
 begin
   Result := FTrap > 0;
 end;
 
-function TCat.Looking(out AtX, AtY: Single): Boolean;
+{ a saucer within sniffing distance that it can get to beats any other idea }
+function TCat.Lured(Dt: Single): Boolean;
+var
+  I, GX, GY: Integer;
 begin
-  AtX := FGoalX * Grain;
-  AtY := FGoalY * Grain;
-  Result := (FLook > 0) and (FRest <= 0) and (FTrap <= 0) and not FMoving;
+  Result := False;
+  I := Level.NearestSaucer(X, Y);
+  if (I >= 0) and Level.NearestOpen(Level.Saucers[I].X, Level.Saucers[I].Y, GX, GY) then
+  begin
+    if Hypot(Level.Saucers[I].X - X, Level.Saucers[I].Y - Y) <= 9 then
+    begin
+      Level.Sip(I, Dt);
+      FLured := True;
+      FMoving := False;
+      FStill := True;
+      FLook := 0;
+      FRest := 0;
+      Frame := 2;
+      Exit(True);
+    end;
+    if not FLured and (Length(Level.Route(FAtX, FAtY, GX, GY)) > 0) then
+    begin
+      FLured := True;
+      FRest := 0;
+      FMoving := False;
+      FLook := 1;   { a sniff, and off }
+    end;
+    if FLured then
+    begin
+      FGoalX := GX; FGoalY := GY;
+      FAfterPaint := True;
+      FInterest := 1;
+    end;
+  end
+  else if FLured then
+  begin
+    FLured := False;
+    FInterest := 0;
+  end;
 end;
 
 function TCat.Think(Dt: Single): Boolean;
@@ -324,10 +360,12 @@ begin
   FInterest := FInterest - Dt;
   if FTrap > 0 then
   begin
+    FStill := True;
     Frame := 2;
     FTrap := FTrap - Dt;
     Exit;
   end;
+  if not FShoved and Lured(Dt) then Exit;
   { no love lost: the timid one makes off }
   if Timid and not FShoved and (Flock <> nil) then
     for I := 0 to Flock.Count - 1 do
@@ -336,12 +374,14 @@ begin
         Shove(X - TCat(Flock[I]).X + 0.01, Y - TCat(Flock[I]).Y);
   if FRest > 0 then
   begin
+    FStill := True;
     Frame := 2;
     FRest := FRest - Dt;
     Exit;
   end;
   if not FMoving and (FLook > 0) then
   begin
+    FStill := True;
     { up on its feet for a moment, then pointing the way until it is off }
     if FLook > Level.CatLook - StandTime then Frame := 0 else Frame := 3;
     FLook := FLook - Dt;
@@ -358,6 +398,13 @@ begin
   end;
   if not FMoving then Choose;
   if not FMoving then Exit;
+  { up it gets: if the brush went round it while it sat, this is where it shows }
+  if FStill then
+  begin
+    FStill := False;
+    FStepX := X; FStepY := Y;
+    Result := Level.Paw(X, Y + 4);
+  end;
 
   DX := FTargetX * Grain - X;
   DY := FTargetY * Grain - Y;
@@ -373,12 +420,15 @@ begin
     if FTrap > 0 then Exit;
     { a shove leaves it put out for a moment; and after a bit of walking it sits down, then has
       a new idea }
-    if FShoved then FRest := 1.5
-    else if FStamina <= 0 then
+    { pushed out on the grass it sulks there a good while }
+    if FShoved and Level.InYard(FAtX, FAtY) then FRest := 2 * Level.CatPause
+    else if FShoved then FRest := 1.5
+    else if (FStamina <= 0) and not FLured and not Level.InYard(FAtX, FAtY) then
     begin
       FRest := Level.CatPause * (0.5 + Random);
       FStamina := Level.CatWalk * (0.5 + Random);
-      FInterest := 0;
+      { a new idea when it gets up, unless it is on its way out }
+      if not Level.InYard(FGoalX, FGoalY) then FInterest := 0;
     end;
     FShoved := False;
   end
@@ -390,19 +440,21 @@ begin
   end;
   Age := Age + Dt;
   Frame := Trunc(Age * 6) and 1;
-  if not FShoved then FStamina := FStamina - Dt;
+  if not FShoved and not Level.InYard(FAtX, FAtY) then FStamina := FStamina - Dt;
 
   FAtX := Round(X / Grain);
   FAtY := Round(Y / Grain);
   if Hypot(X - FStepX, Y - FStepY) >= 16 then
   begin
     FStepX := X; FStepY := Y;
-    Result := Level.Paw(X, Y + 4);
+    Result := Level.Paw(X, Y + 4) or Result;
   end;
 end;
 
 { a pushed cat keeps going, round any bend, until it reaches a junction }
 function TCat.PushOn: Boolean;
+var
+  EX, EY: Integer;
 
   function Go(AX, AY: Integer): Boolean;
   begin
@@ -422,8 +474,24 @@ function TCat.PushOn: Boolean;
 
 begin
   Result := False;
+  { passing an exit, it bolts out of it }
   if ((FAtX * Grain) mod Cell = Cell div 2) and ((FAtY * Grain) mod Cell = Cell div 2) and
-    (FPushed > 1) and Level.Junction(FAtX * Grain div Cell, FAtY * Grain div Cell) then Exit;
+    Level.ExitAt(FAtX * Grain div Cell, FAtY * Grain div Cell, EX, EY) and
+    ((EX <> -FPushX) or (EY <> -FPushY)) and ((EX <> FPushX) or (EY <> FPushY)) then
+  begin
+    FPushed := 1;
+    if Go(EX, EY) then Exit(True);
+  end;
+  { on the course it runs to a junction; on the grass, a couple of squares }
+  if Level.InYard(FAtX, FAtY) then
+  begin
+    if FPushed > 8 then Exit;
+  end
+  else if ((FAtX * Grain) mod Cell = Cell div 2) and ((FAtY * Grain) mod Cell = Cell div 2) and
+    (FPushed > 1) and (Level.Ways(FAtX * Grain div Cell, FAtY * Grain div Cell) > 0) and
+    Level.Junction(FAtX * Grain div Cell, FAtY * Grain div Cell) and
+    { a junction with an exit straight ahead does not stop it }
+    not Level.Open(FAtX + 3 * FPushX, FAtY + 3 * FPushY) then Exit;
   if FPushed > 60 then Exit;
   Result := Go(FPushX, FPushY) or Go(FPushY, FPushX) or Go(-FPushY, -FPushX);
 end;
@@ -451,7 +519,8 @@ procedure TCat.Shove(DX, DY: Single);
   end;
 
 begin
-  if FShoved or (FTrap > 0) then Exit;   { a trapped cat will not budge }
+  if FShoved or (FTrap > 0) then Exit;
+  FLured := False;   { a trapped cat will not budge }
   if Abs(DX) >= Abs(DY) then
   begin
     if not Try_(Sign(DX), 0) then Try_(0, Sign(DY));

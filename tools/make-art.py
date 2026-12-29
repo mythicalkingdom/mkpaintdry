@@ -154,6 +154,16 @@ def noisemaker():
     return a.outline()
 
 
+def milk():
+    """a saucer of it, seen a little from above"""
+    a = Img(n=20)
+    a.oval(10, 12, 9, 6, (120, 150, 210))
+    a.oval(10, 11, 8, 4.8, (190, 210, 244))
+    a.oval(10, 11, 6, 3.4, (252, 252, 248))
+    a.rect(7, 9, 3, 1, (255, 255, 255))
+    return a.outline()
+
+
 def grass(seed):
     """scenery squares are 16 x 16, so that barriers can be fine"""
     r = random.Random(seed)
@@ -316,4 +326,5 @@ grey = dict(fur=(150, 152, 166), dark=(96, 98, 114), pale=(226, 228, 236))
 save("cat-grey", cat(0, **grey), cat(1, **grey), cat_sit(**grey), cat_point(**grey))
 save("bird", bird(0), bird(1))
 save("noisemaker", noisemaker())
+save("milk", milk())
 save("grass", grass(1))

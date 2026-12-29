@@ -36,6 +36,8 @@ const
   TrailKept = TrailBehind + 1;
   LateTurn = 5;              { pixels past a junction at which a turn is still taken }
   SignHalf = 2;              { walking points a wet paint sign closes on each side of itself }
+  BodyHalf = 6;              { half the width of anyone on foot }
+  WallWide = 2;              { pixels of wall outside the course's edge that stop them }
 
 type
   { ptNone: not to be painted.  The last three need another coat. }
@@ -56,10 +58,16 @@ type
     FOpen: array[0..NodesX - 1, 0..NodesY - 1] of Boolean;
     FTrailX, FTrailY: array[0..TrailKept - 1] of Single;    { where the painter has been }
     FTrailN: Integer;
+    FGate: array[0..Cols - 1, 0..Rows - 1] of Boolean;    { a way through the fence }
     FBlocked: array[0..NodesX - 1, 0..NodesY - 1] of Byte;   { signs closing each point }
     procedure Close(X, Y, By: Integer);
     procedure ShapeScenery;
     procedure ShapePaths;
+    procedure Enclose;
+    function OnGate(PX, PY: Integer): Boolean;
+    function OnYard(PX, PY: Integer): Boolean;
+    function Mouth(C, R: Integer; out MC, MR: Integer): Boolean;
+    function PathOn(C, R, DX, DY: Integer): Boolean;   { a way for the painter: paths and exits }
     procedure Divide;
     function OnLane(PX, PY: Integer): Boolean;
     function Finished(NeedDry: Boolean): Integer;
@@ -78,7 +86,15 @@ type
     CatLook: Single;          { seconds it shows where it means to go before setting off }
     TrapTime: Single;         { seconds a cat stays put after being pushed into a sign }
     Guarding: Boolean;        { the second part: all painted, now keeping it until it is dry }
-    Signs: array of record X, Y: Integer; end;   { walking points }
+    Roam: Integer;            { percent of a cat's ideas that take it out on the grass }
+    Signs: array of record X, Y: Integer; MX, MY: Integer; end;   { walking point; pixel to take it from }
+    Sniff: Integer;           { pixels from which a cat smells milk }
+    MilkTime: Single;         { seconds of drinking in a saucer }
+    { saucers set down; HX, HY: where its tool came from, and returns to when empty }
+    Saucers: array of record X, Y: Single; Milk: Single; HX, HY: Single; end;
+    { the course: the squares its paths span, and the gates in the fence one square outside }
+    CourseL, CourseT, CourseR, CourseB: Integer;
+    Gates: array of record C, R: Integer; end;
     PainterSpeed, CatSpeed, BirdSpeed: Single;   { pixels a second }
     BrushWide: Integer;       { across the round brush head, pixels }
     Cover: Integer;           { percent of a square that must be painted for it to count }
@@ -103,13 +119,24 @@ type
       next on a shortest way (False when already there or no way) }
     function Open(X, Y: Integer): Boolean;
     function Signed(X, Y: Integer): Boolean;         { path, but closed by a sign }
+    function OnCourse(X, Y: Integer): Boolean;       { a point the painter can stand on }
+    function InYard(X, Y: Integer): Boolean;         { out on the grass, beyond the wall }
+    function ExitAt(C, R: Integer; out DX, DY: Integer): Boolean;   { a way out from this square }
+    function YardFree(PX, PY: Single): Boolean;      { room to stand on the grass at a pixel? }
+    function AnyReachable(X, Y: Integer; out GoalX, GoalY: Integer): Boolean;   { picked at random }
     function NearestOpen(PX, PY: Single; out X, Y: Integer): Boolean;
     function StepToward(X, Y, GoalX, GoalY: Integer; out NextX, NextY: Integer): Boolean;
     { every point of that way, the goal last; empty when there is none }
     function Route(X, Y, GoalX, GoalY: Integer): TWay;
 
     { wet paint signs: the painter passes them, animals on foot do not }
+    procedure PutSaucer(PX, PY, HX, HY: Single);
+    function NearestSaucer(PX, PY: Single): Integer;          { within sniffing, -1 none }
+    function TakeSaucer(PX, PY: Single; out HX, HY: Single): Boolean;   { picked up again }
+    procedure Sip(I: Integer; Dt: Single);
+    function TakeEmpty(I: Integer; out HX, HY: Single): Boolean;
     procedure PlaceSign(X, Y: Integer);
+    procedure SetSign(PX, PY: Single);              { by the painter: across a gate if at one }
     function TakeSign(PX, PY: Single): Boolean;     { the one within reach of a pixel, if any }
     { everything is painted: from here it only has to stay clean until the last coat is dry }
     procedure StartGuard;
@@ -124,6 +151,9 @@ type
     { the brush on one patch: a fresh coat, to dry from the start.  True when it was needed. }
     function Coat(X, Y: Integer): Boolean;
     function Spoil(X, Y: Integer; Mark: TPaint): Boolean;   { only wet paint can be }
+    { the painter: along the paths, or, once through an exit, anywhere on the grass }
+    procedure Walk(var X, Y: Single; var DirX, DirY: Integer; var Out_: Boolean;
+      WantX, WantY: Integer; Dist: Single);
     { the brush dragged after a painter now at pixel (PX, PY); patches filled }
     function Drag(PX, PY: Single): Integer;
     { pixels: marks left on wet paint; True if any showed }
@@ -181,6 +211,9 @@ begin
     Lazy := 50;
     SignCount := 2;
     Recharge := 8;
+    Roam := 25;
+    Sniff := 220;
+    MilkTime := 8;
     CatWalk := 1;
     CatPause := 4;
     CatLook := 3;
@@ -214,6 +247,9 @@ begin
         else if Key = 'pause' then CatPause := StrToInt(Value)
         else if Key = 'walk' then CatWalk := StrToInt(Value)
         else if Key = 'look' then CatLook := StrToInt(Value)
+        else if Key = 'roam' then Roam := StrToInt(Value)
+        else if Key = 'sniff' then Sniff := StrToInt(Value)
+        else if Key = 'milk' then MilkTime := StrToInt(Value)
         else if Key = 'trapped' then TrapTime := StrToInt(Value)
         else if Key = 'painter' then PainterSpeed := StrToInt(Value)
         else if Key = 'cat' then CatSpeed := StrToInt(Value)
@@ -229,9 +265,10 @@ begin
       for C := 0 to Cols - 1 do
       begin
         Ch := S[C + 1];
-        { the painter, the cat and the tool all start on a path }
-        if Ch in ['p', '@', 'c', 'g', 'n'] then FLane[C, Row] := True;
-        if Ch in Scenery then Ground[Row][C + 1] := Ch
+        { the painter starts on a path; cats and tools are sorted out once the course is known }
+        if Ch in ['p', '@'] then FLane[C, Row] := True;
+        if Ch = 'x' then FGate[C, Row] := True
+        else if Ch in Scenery then Ground[Row][C + 1] := Ch
         else if Ch = '@' then
         begin
           StartC := C; StartR := Row;
@@ -243,12 +280,234 @@ begin
     end;
     if Row <> Rows then raise Exception.Create('level: rows are missing from the map');
     if not Started then raise Exception.Create('level: no painter start (@)');
+    Enclose;
     ShapeScenery;
     ShapePaths;
     Divide;
   finally
     Lines.Free;
   end;
+end;
+
+{ Find how far the course reaches, check the gates, and put cats that start within it on a path. }
+procedure TLevel.Enclose;
+var
+  C, R, I, MC, MR: Integer;
+begin
+  CourseL := Cols; CourseT := Rows; CourseR := 0; CourseB := 0;
+  for C := 0 to Cols - 1 do
+    for R := 0 to Rows - 1 do
+      if FLane[C, R] then
+      begin
+        CourseL := Min(CourseL, C); CourseR := Max(CourseR, C);
+        CourseT := Min(CourseT, R); CourseB := Max(CourseB, R);
+      end;
+  for I := 0 to High(Spawns) do
+    with Spawns[I] do
+      if (Kind in ['c', 'g', 'n', 'm']) and (C >= CourseL) and (C <= CourseR) and (R >= CourseT) and
+        (R <= CourseB) then FLane[C, R] := True;
+  for C := 0 to Cols - 1 do
+    for R := 0 to Rows - 1 do
+      if FGate[C, R] then
+      begin
+        if not Mouth(C, R, MC, MR) then
+          raise Exception.CreateFmt('level: the exit at column %d, row %d must be one square outside ' +
+            'the course, next to a path', [C, R]);
+        SetLength(Gates, Length(Gates) + 1);
+        Gates[High(Gates)].C := C;
+        Gates[High(Gates)].R := R;
+      end;
+end;
+
+{ the path square a gate opens from }
+function TLevel.Mouth(C, R: Integer; out MC, MR: Integer): Boolean;
+begin
+  MC := C; MR := R;
+  if R = CourseT - 1 then MR := CourseT
+  else if R = CourseB + 1 then MR := CourseB
+  else if C = CourseL - 1 then MC := CourseL
+  else if C = CourseR + 1 then MC := CourseR
+  else Exit(False);
+  Result := (MC >= 0) and (MR >= 0) and (MC < Cols) and (MR < Rows) and FLane[MC, MR] and
+    (C > 0) and (R > 0) and (C < Cols - 1) and (R < Rows - 1);
+end;
+
+function TLevel.ExitAt(C, R: Integer; out DX, DY: Integer): Boolean;
+var
+  I, MC, MR: Integer;
+begin
+  DX := 0; DY := 0;
+  for I := 0 to High(Gates) do
+    if Mouth(Gates[I].C, Gates[I].R, MC, MR) and (MC = C) and (MR = R) then
+    begin
+      DX := Gates[I].C - C;
+      DY := Gates[I].R - R;
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+{ on the way from a path's middle out through a gate }
+function TLevel.OnGate(PX, PY: Integer): Boolean;
+var
+  I, MC, MR, GX, GY, AX, AY: Integer;
+begin
+  for I := 0 to High(Gates) do
+  begin
+    Mouth(Gates[I].C, Gates[I].R, MC, MR);
+    GX := Gates[I].C * Cell + Cell div 2;
+    GY := Gates[I].R * Cell + Cell div 2;
+    AX := MC * Cell + Cell div 2;
+    AY := MR * Cell + Cell div 2;
+    { from the mouth to just past the far side of the gate's square }
+    if (GX = AX) and (PX = GX) and (PY >= Min(AY, GY - Cell div 2)) and (PY <= Max(AY, GY + Cell div 2)) then Exit(True);
+    if (GY = AY) and (PY = GY) and (PX >= Min(AX, GX - Cell div 2)) and (PX <= Max(AX, GX + Cell div 2)) then Exit(True);
+  end;
+  Result := False;
+end;
+
+function TLevel.OnYard(PX, PY: Integer): Boolean;
+begin
+  Result := (Length(Gates) > 0) and YardFree(PX, PY);
+end;
+
+{ a body there is clear of the walled course, of scenery and of the edge of the world }
+function TLevel.YardFree(PX, PY: Single): Boolean;
+var
+  X, Y: Integer;
+begin
+  if (PX < BodyHalf) or (PY < BodyHalf) or (PX > Width - BodyHalf) or (PY > Height - BodyHalf) then
+    Exit(False);
+  if (PX + BodyHalf > CourseL * Cell - WallWide) and (PX - BodyHalf < (CourseR + 1) * Cell + WallWide) and
+    (PY + BodyHalf > CourseT * Cell - WallWide) and (PY - BodyHalf < (CourseB + 1) * Cell + WallWide) then
+    Exit(False);
+  for X := Floor(PX - BodyHalf) to Ceil(PX + BodyHalf) - 1 do
+    for Y := Floor(PY - BodyHalf) to Ceil(PY + BodyHalf) - 1 do
+      if Solid(X, Y) then Exit(False);
+  Result := True;
+end;
+
+function TLevel.PathOn(C, R, DX, DY: Integer): Boolean;
+var
+  AC, AR, MC, MR: Integer;
+begin
+  if Way(C, R, DX, DY) then Exit(True);
+  AC := C + DX; AR := R + DY;
+  if ((DX = 0) and (DY = 0)) or (C < 0) or (R < 0) or (C >= Cols) or (R >= Rows) or
+    (AC < 0) or (AR < 0) or (AC >= Cols) or (AR >= Rows) then Exit(False);
+  Result := (FGate[C, R] and Mouth(C, R, MC, MR) and (MC = AC) and (MR = AR)) or
+    (FGate[AC, AR] and Mouth(AC, AR, MC, MR) and (MC = C) and (MR = R));
+end;
+
+procedure TLevel.Walk(var X, Y: Single; var DirX, DirY: Integer; var Out_: Boolean;
+  WantX, WantY: Integer; Dist: Single);
+var
+  I, C, R, MC, MR, InX, InY: Integer;
+  GX, GY: Single;
+
+  procedure Step(var Pos: Single; Delta: Single; Across: Boolean);
+  var
+    D: Single;
+    Ok: Boolean;
+  begin
+    while Delta <> 0 do
+    begin
+      D := Sign(Delta) * Min(1, Abs(Delta));
+      if Across then Ok := YardFree(Pos + D, Y) else Ok := YardFree(X, Pos + D);
+      if not Ok then Exit;
+      Pos := Pos + D;
+      Delta := Delta - D;
+    end;
+  end;
+
+begin
+  if (WantX = 0) and (WantY = 0) then Exit;
+  if Out_ then
+  begin
+    { by an exit and heading in: step into line with it }
+    for I := 0 to High(Gates) do
+    begin
+      Mouth(Gates[I].C, Gates[I].R, MC, MR);
+      GX := Gates[I].C * Cell + Cell / 2;
+      GY := Gates[I].R * Cell + Cell / 2;
+      InX := MC - Gates[I].C;
+      InY := MR - Gates[I].R;
+      if (Hypot(X - GX, Y - GY) <= 7) and (WantX * InX + WantY * InY > 0) then
+      begin
+        X := GX; Y := GY;
+        DirX := InX; DirY := InY;
+        WantX := InX; WantY := InY;
+        Out_ := False;
+        Break;
+      end;
+    end;
+    if Out_ then
+    begin
+      if (WantX <> 0) and (WantY <> 0) then Dist := Dist * Sqrt(0.5);
+      Step(X, WantX * Dist, True);
+      Step(Y, WantY * Dist, False);
+      DirX := WantX; DirY := WantY;
+      Exit;
+    end;
+  end;
+  { two ways held at once: the one that would be a turn }
+  if (WantX <> 0) and (WantY <> 0) then
+    if DirX <> 0 then WantX := 0 else WantY := 0;
+  { at the outer end of an exit, anything but back in takes him out on the grass }
+  C := Floor(X / Cell); R := Floor(Y / Cell);
+  if (C >= 0) and (R >= 0) and (C < Cols) and (R < Rows) and FGate[C, R] and
+    (Abs(X - (C * Cell + Cell / 2)) < 0.01) and (Abs(Y - (R * Cell + Cell / 2)) < 0.01) then
+  begin
+    Mouth(C, R, MC, MR);
+    if (WantX <> MC - C) or (WantY <> MR - R) then
+    begin
+      Out_ := True;
+      Walk(X, Y, DirX, DirY, Out_, WantX, WantY, Dist);
+      Exit;
+    end;
+  end;
+  LaneMove(X, Y, DirX, DirY, WantX, WantY, Dist);
+end;
+
+function TLevel.OnCourse(X, Y: Integer): Boolean;
+begin
+  Result := (X >= 0) and (Y >= 0) and (X < NodesX) and (Y < NodesY) and OnLane(X * Grain, Y * Grain);
+end;
+
+function TLevel.InYard(X, Y: Integer): Boolean;
+begin
+  Result := (X >= 0) and (Y >= 0) and (X < NodesX) and (Y < NodesY) and OnYard(X * Grain, Y * Grain);
+end;
+
+function TLevel.AnyReachable(X, Y: Integer; out GoalX, GoalY: Integer): Boolean;
+var
+  Seen: array[0..NodesX - 1, 0..NodesY - 1] of Boolean;
+  Queue: array[0..NodesX * NodesY - 1] of Integer;
+  Head, Tail, I, QX, QY, AX, AY: Integer;
+begin
+  GoalX := X; GoalY := Y;
+  if (X < 0) or (Y < 0) or (X >= NodesX) or (Y >= NodesY) then Exit(False);
+  FillChar(Seen, SizeOf(Seen), 0);
+  Seen[X, Y] := True;
+  Queue[0] := Y * NodesX + X;
+  Head := 0; Tail := 1;
+  while Head < Tail do
+  begin
+    QX := Queue[Head] mod NodesX; QY := Queue[Head] div NodesX;
+    Inc(Head);
+    for I := 0 to 3 do
+    begin
+      AX := QX + DC[I]; AY := QY + DR[I];
+      if not Open(AX, AY) or Seen[AX, AY] then Continue;
+      Seen[AX, AY] := True;
+      Queue[Tail] := AY * NodesX + AX;
+      Inc(Tail);
+    end;
+  end;
+  Result := Tail > 1;
+  if not Result then Exit;
+  I := Queue[1 + Random(Tail - 1)];
+  GoalX := I mod NodesX; GoalY := I div NodesX;
 end;
 
 procedure TLevel.ShapeScenery;
@@ -301,7 +560,8 @@ begin
     end;
   for X := 0 to NodesX - 1 do
     for Y := 0 to NodesY - 1 do
-      FOpen[X, Y] := OnLane(X * Grain, Y * Grain);
+      FOpen[X, Y] := OnLane(X * Grain, Y * Grain) or OnGate(X * Grain, Y * Grain) or
+        OnYard(X * Grain, Y * Grain);
 end;
 
 { on the middle line of a path? }
@@ -391,11 +651,14 @@ begin
     R := Floor(Y / Cell);
     if (Abs(X - (C * Cell + Cell / 2)) < 0.01) and (Abs(Y - (R * Cell + Cell / 2)) < 0.01) then
     begin
-      if Way(C, R, WantX, WantY) then Head(WantX, WantY)
-      else if not Way(C, R, DirX, DirY) then
+      if PathOn(C, R, WantX, WantY) then Head(WantX, WantY)
+      else if not PathOn(C, R, DirX, DirY) then
       begin
         { round a bend without being asked; at a junction, wait to be told }
         if Junction(C, R) or ((DirX = 0) and (DirY = 0)) then Exit;
+        { having just come in by an exit, he waits to be told too }
+        if (C - DirX >= 0) and (R - DirY >= 0) and (C - DirX < Cols) and (R - DirY < Rows) and
+          FGate[C - DirX, R - DirY] then Exit;
         if (DirX <> 0) and Way(C, R, 0, -1) then Head(0, -1)
         else if (DirX <> 0) and Way(C, R, 0, 1) then Head(0, 1)
         else if (DirY <> 0) and Way(C, R, -1, 0) then Head(-1, 0)
@@ -418,7 +681,7 @@ begin
       begin
         BackC := Floor((X - DirX * Past) / Cell);
         BackR := Floor((Y - DirY * Past) / Cell);
-        if Way(BackC, BackR, WantX, WantY) then
+        if PathOn(BackC, BackR, WantX, WantY) then
         begin
           X := BackC * Cell + Cell / 2;
           Y := BackR * Cell + Cell / 2;
@@ -460,7 +723,95 @@ begin
   SetLength(Signs, Length(Signs) + 1);
   Signs[High(Signs)].X := X;
   Signs[High(Signs)].Y := Y;
+  Signs[High(Signs)].MX := X * Grain;
+  Signs[High(Signs)].MY := Y * Grain;
   Close(X, Y, 1);
+end;
+
+procedure TLevel.PutSaucer(PX, PY, HX, HY: Single);
+var
+  N: Integer;
+begin
+  N := Length(Saucers);
+  SetLength(Saucers, N + 1);
+  Saucers[N].X := PX; Saucers[N].Y := PY;
+  Saucers[N].HX := HX; Saucers[N].HY := HY;
+  Saucers[N].Milk := MilkTime;
+end;
+
+function TLevel.NearestSaucer(PX, PY: Single): Integer;
+var
+  I: Integer;
+  D, Best: Single;
+begin
+  Result := -1;
+  Best := Sniff;
+  for I := 0 to High(Saucers) do
+  begin
+    D := Hypot(Saucers[I].X - PX, Saucers[I].Y - PY);
+    if (Saucers[I].Milk > 0) and (D <= Best) then
+    begin
+      Best := D;
+      Result := I;
+    end;
+  end;
+end;
+
+function TLevel.TakeSaucer(PX, PY: Single; out HX, HY: Single): Boolean;
+var
+  I, J: Integer;
+begin
+  HX := 0; HY := 0;
+  for I := 0 to High(Saucers) do
+    if (Saucers[I].Milk > 0) and (Hypot(Saucers[I].X - PX, Saucers[I].Y - PY) <= 10) then
+    begin
+      HX := Saucers[I].HX; HY := Saucers[I].HY;
+      for J := I to High(Saucers) - 1 do Saucers[J] := Saucers[J + 1];
+      SetLength(Saucers, Length(Saucers) - 1);
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+function TLevel.TakeEmpty(I: Integer; out HX, HY: Single): Boolean;
+var
+  J: Integer;
+begin
+  HX := 0; HY := 0;
+  Result := (I >= 0) and (I <= High(Saucers)) and (Saucers[I].Milk <= 0);
+  if not Result then Exit;
+  HX := Saucers[I].HX; HY := Saucers[I].HY;
+  for J := I to High(Saucers) - 1 do Saucers[J] := Saucers[J + 1];
+  SetLength(Saucers, Length(Saucers) - 1);
+end;
+
+procedure TLevel.Sip(I: Integer; Dt: Single);
+begin
+  if (I >= 0) and (I <= High(Saucers)) then Saucers[I].Milk := Saucers[I].Milk - Dt;
+end;
+
+{ standing at a gate's mouth the sign goes across the gate, leaving the path clear }
+procedure TLevel.SetSign(PX, PY: Single);
+var
+  I, MC, MR, X, Y: Integer;
+  AX, AY: Single;
+begin
+  for I := 0 to High(Gates) do
+  begin
+    Mouth(Gates[I].C, Gates[I].R, MC, MR);
+    AX := MC * Cell + Cell / 2;
+    AY := MR * Cell + Cell / 2;
+    X := (Gates[I].C * Cell + Cell div 2) div Grain;
+    Y := (Gates[I].R * Cell + Cell div 2) div Grain;
+    if (Hypot(AX - PX, AY - PY) <= 6) and Open(X, Y) then
+    begin
+      PlaceSign(X, Y);
+      Signs[High(Signs)].MX := Round(AX);
+      Signs[High(Signs)].MY := Round(AY);
+      Exit;
+    end;
+  end;
+  if NearestOpen(PX, PY, X, Y) then PlaceSign(X, Y);
 end;
 
 function TLevel.TakeSign(PX, PY: Single): Boolean;
@@ -468,7 +819,8 @@ var
   I, J: Integer;
 begin
   for I := 0 to High(Signs) do
-    if Hypot(Signs[I].X * Grain - PX, Signs[I].Y * Grain - PY) <= 12 then
+    if (Hypot(Signs[I].X * Grain - PX, Signs[I].Y * Grain - PY) <= 12) or
+      (Hypot(Signs[I].MX - PX, Signs[I].MY - PY) <= 6) then
     begin
       Close(Signs[I].X, Signs[I].Y, -1);
       for J := I to High(Signs) - 1 do Signs[J] := Signs[J + 1];

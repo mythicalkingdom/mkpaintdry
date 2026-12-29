@@ -24,6 +24,7 @@ type
     FPainter: TSprite;
     FDirX, FDirY: Single;           { the way the painter last walked }
     FLaneX, FLaneY: Integer;        { the way being walked along the paths }
+    FOut: Boolean;                  { the painter is out on the grass }
     FWall: PSDL_Texture;            { the paint: one texel a patch }
     FBarriers: PSDL_Texture;        { walls, bushes and rocks, one texel a pixel }
     FTexels: array of LongWord;
@@ -31,9 +32,11 @@ type
     FTool: TTool;
     FSignsHeld: Integer;            { wet paint signs not yet set down }
     FTrayY: Single;                 { where they wait, below the paths }
-    FItemC, FItemR: Integer;        { the tool lying on the ground, FItem = tlNone if none }
-    FItem: TTool;
-    FItemArmed: Boolean;            { it is picked up when stepped onto, not while stood on }
+    { tools lying about; Kind = tlNone for a place now empty }
+    FItems: array of record Kind: TTool; X, Y: Single; Armed: Boolean; end;
+    FHomeX, FHomeY: Single;         { where the saucer in hand came from }
+    FSaucers: array of record HX, HY: Single; end;   { saucers out, by their homes }
+    FSaucerArmed, FHasTools: Boolean;
     FState: TState;
     FNumber, FLives: Integer;
     FTimeLeft, FWait, FCooldown, FRing, FClock, FRingX, FRingY: Single;
@@ -45,8 +48,12 @@ type
     procedure Play_(Dt: Single);
     procedure UseTool;
     procedure UseSign;
+    procedure AddItem(Kind: TTool; X, Y: Single);
+    procedure Tools(Dt: Single);
     procedure DrawSigns;
-    procedure DrawIntentions;
+    procedure DrawTracks;
+    procedure DrawFence;
+    procedure DrawStars;
     procedure MakeBarriers;
     procedure DrawPaint;
     procedure DrawField;
@@ -85,7 +92,8 @@ end;
 constructor TPlay.Create;
 begin
   inherited;
-  FNumber := 1;
+  { MKPD_LEVEL=2 starts there, for trying a level out }
+  FNumber := StrToIntDef(GetEnvironmentVariable('MKPD_LEVEL'), 1);
   TouchAlt := True;     { upper right of a touch screen: signs }
   FLives := Lives;
 end;
@@ -162,7 +170,10 @@ begin
   FPainter.HalfH := 6;
   FDirX := 1; FDirY := 0;
   FLaneX := 0; FLaneY := 0;
-  FItem := tlNone;
+  FOut := False;
+  SetLength(FItems, 0);
+  SetLength(FSaucers, 0);
+  FHasTools := False;
   for I := 0 to High(FLevel.Spawns) do
     with FLevel.Spawns[I] do
     begin
@@ -170,21 +181,19 @@ begin
       if Pest <> nil then
         FSprites.Add(Pest.Spawn(FLevel, Image(Pest.Art, Pest.FrameSize), C, R))
       else if Kind = 'n' then
-      begin
-        FItem := tlNoisemaker;
-        FItemC := C; FItemR := R;
-      end
+        AddItem(tlNoisemaker, C * Cell + Cell / 2, R * Cell + Cell / 2)
+      else if Kind = 'm' then
+        AddItem(tlMilk, C * Cell + Cell / 2, R * Cell + Cell / 2)
       else
         raise Exception.Create('level: unknown letter ' + Kind);
     end;
-  FItemArmed := True;
   FTool := tlNone;
   FSignsHeld := FLevel.SignCount;
   Lowest := 0;
   for C := 0 to Cols - 1 do
     for R := 0 to Rows - 1 do
       if FLevel.PartOf(C, R) >= 0 then Lowest := Max(Lowest, R);
-  FTrayY := Min(ScreenH - 18, (Lowest + 2) * Cell + Bar + 8);
+  FTrayY := Min(ScreenH - 18, (Lowest + 2) * Cell + Bar + 18);
   FTimeLeft := FLevel.TimeLimit;
   FCooldown := 0; FRing := 0;
   FState := stReady;
@@ -212,6 +221,15 @@ var
   I: Integer;
 begin
   if (FTool = tlNone) or (FCooldown > 0) then Exit;
+  if FTool = tlMilk then
+  begin
+    { set it down where he stands; the cats will find it }
+    FLevel.PutSaucer(FPainter.X, FPainter.Y, FHomeX, FHomeY);
+    FTool := tlNone;
+    FSaucerArmed := False;
+    FPickUp.Play;
+    Exit;
+  end;
   FCooldown := FLevel.Recharge;
   FRing := 0.4;
   FRingX := FPainter.X; FRingY := FPainter.Y;
@@ -220,16 +238,75 @@ begin
     if FSprites[I] is TPest then TPest(FSprites[I]).Scare(FTool, FRingX, FRingY);
 end;
 
+procedure TPlay.AddItem(Kind: TTool; X, Y: Single);
+var
+  N: Integer;
+begin
+  N := Length(FItems);
+  SetLength(FItems, N + 1);
+  FItems[N].Kind := Kind;
+  FItems[N].X := X; FItems[N].Y := Y;
+  FItems[N].Armed := True;
+  FHasTools := True;
+end;
+
+{ picking up, and saucers coming home when they are licked clean }
+procedure TPlay.Tools(Dt: Single);
+var
+  I, J: Integer;
+  Gap, HX, HY: Single;
+  Swap: TTool;
+begin
+  for I := 0 to High(FItems) do
+  begin
+    Gap := Hypot(FPainter.X - FItems[I].X, FPainter.Y - FItems[I].Y);
+    if Gap > 20 then FItems[I].Armed := True
+    { one tool at a time: picking one up leaves the other in its place.  A saucer in hand
+      has its own place to go back to, so it is only swapped for nothing }
+    else if (Gap < 12) and FItems[I].Armed and (FItems[I].Kind <> tlNone) and (FTool <> tlMilk) then
+    begin
+      Swap := FTool;
+      FTool := FItems[I].Kind;
+      FItems[I].Kind := Swap;
+      FItems[I].Armed := False;
+      if FTool = tlMilk then
+      begin
+        FHomeX := FItems[I].X; FHomeY := FItems[I].Y;
+      end;
+      FPickUp.Play;
+    end;
+  end;
+
+  { a saucer set down can be taken up again, once he has stepped away from it }
+  if not FSaucerArmed then
+  begin
+    FSaucerArmed := True;
+    for I := 0 to High(FLevel.Saucers) do
+      if Hypot(FPainter.X - FLevel.Saucers[I].X, FPainter.Y - FLevel.Saucers[I].Y) <= 16 then
+        FSaucerArmed := False;
+  end
+  else if (FTool = tlNone) and FLevel.TakeSaucer(FPainter.X, FPainter.Y, HX, HY) then
+  begin
+    FTool := tlMilk;
+    FHomeX := HX; FHomeY := HY;
+    FPickUp.Play;
+  end;
+
+  { empty ones go back to where they came from, full again }
+  J := 0;
+  while J <= High(FLevel.Saucers) do
+    if (FLevel.Saucers[J].Milk <= 0) and FLevel.TakeEmpty(J, HX, HY) then AddItem(tlMilk, HX, HY)
+    else Inc(J);
+end;
+
 { pick up the sign underfoot, or else set one down }
 procedure TPlay.UseSign;
-var
-  X, Y: Integer;
 begin
   if FLevel.TakeSign(FPainter.X, FPainter.Y) then
     Inc(FSignsHeld)
-  else if (FSignsHeld > 0) and FLevel.NearestOpen(FPainter.X, FPainter.Y, X, Y) then
+  else if FSignsHeld > 0 then
   begin
-    FLevel.PlaceSign(X, Y);
+    FLevel.SetSign(FPainter.X, FPainter.Y);
     Dec(FSignsHeld);
   end
   else
@@ -237,28 +314,21 @@ begin
   FPickUp.Play;
 end;
 
-{ the painter keeps to the middle of the path, and turns at junctions as asked }
+{ on the paths the painter keeps to the middle and turns as asked; through an exit he is free }
 procedure TPlay.FollowPath(Dt: Single);
 var
-  WX, WY: Integer;
   X, Y: Single;
 begin
-  WX := Sign(AxisX);
-  WY := Sign(AxisY);
-  { two ways held at once: the one that would be a turn }
-  if (WX <> 0) and (WY <> 0) then
-    if FLaneX <> 0 then WX := 0 else WY := 0;
   X := FPainter.X; Y := FPainter.Y;
-  FLevel.LaneMove(X, Y, FLaneX, FLaneY, WX, WY, FLevel.PainterSpeed * Dt);
+  FLevel.Walk(X, Y, FLaneX, FLaneY, FOut, Sign(AxisX), Sign(AxisY), FLevel.PainterSpeed * Dt);
   FPainter.X := X; FPainter.Y := Y;
 end;
 
 procedure TPlay.Play_(Dt: Single);
 var
   I: Integer;
-  Gap, OldX, OldY, DX: Single;
+  OldX, OldY, DX: Single;
   Pest: TPest;
-  Swap: TTool;
 begin
   FTimeLeft := FTimeLeft - Dt;
   FLevel.Dry(Dt);
@@ -288,18 +358,7 @@ begin
   else
     FPainter.Frame := 0;
 
-  { one tool at a time: picking one up leaves the other in its place }
-  Gap := Hypot(FPainter.X - FMap.CentreOf(FItemC), FPainter.Y - FMap.CentreOf(FItemR));
-  if Gap > 20 then FItemArmed := True
-  else if (Gap < 12) and FItemArmed and (FItem <> tlNone) then
-  begin
-    Swap := FTool;
-    FTool := FItem;
-    FItem := Swap;
-    FItemArmed := False;
-    FPickUp.Play;
-  end;
-
+  Tools(Dt);
   if Pressed(btFire) then UseTool;
   if Pressed(btAlt) then UseSign;
 
@@ -438,17 +497,23 @@ end;
 
 procedure TPlay.DrawField;
 var
+  I: Integer;
   X, Radius: Single;
 begin
   FMap.Draw;
+  DrawTracks;
   DrawPaint;
-  if FItem <> tlNone then
-    Image('noisemaker').Draw(FMap.CentreOf(FItemC) - 16, FMap.CentreOf(FItemR) - 16 + Bar);
+  DrawFence;
+  for I := 0 to High(FItems) do
+    if FItems[I].Kind = tlNoisemaker then Image('noisemaker').Draw(FItems[I].X - 16, FItems[I].Y - 16 + Bar)
+    else if FItems[I].Kind = tlMilk then Image('milk', 20).Draw(FItems[I].X - 10, FItems[I].Y - 10 + Bar);
+  for I := 0 to High(FLevel.Saucers) do
+    Image('milk', 20).Draw(FLevel.Saucers[I].X - 10, FLevel.Saucers[I].Y - 10 + Bar);
   { a brush that is above the painter on screen goes underneath }
   if FDirY > 0 then DrawBrush;
   DrawSigns;
   FSprites.Draw;
-  DrawIntentions;
+  DrawStars;
   if FDirY <= 0 then DrawBrush;
   if FRing > 0 then
   begin
@@ -458,6 +523,93 @@ begin
 end;
 
 { a little yellow trestle with red stripes }
+{ worn earth from each exit's path out to the grass }
+procedure TPlay.DrawTracks;
+var
+  I: Integer;
+  X, Y: Integer;
+begin
+  for I := 0 to High(FLevel.Gates) do
+  begin
+    X := FLevel.Gates[I].C * Cell;
+    Y := FLevel.Gates[I].R * Cell + Bar;
+    if (FLevel.Gates[I].R = FLevel.CourseT - 1) or (FLevel.Gates[I].R = FLevel.CourseB + 1) then
+      FillRect(X + 3, Y, Cell - 6, Cell, $FF9C8458)
+    else
+      FillRect(X, Y + 3, Cell, Cell - 6, $FF9C8458);
+  end;
+end;
+
+{ a low wall along the outer edge of the course, open where the exits are }
+procedure TPlay.DrawFence;
+const
+  Wide = 4;
+var
+  L, T, R, B: Integer;
+
+  function Gap(AX, AY: Integer): Boolean;   { a map pixel in the opening by some exit }
+  var
+    I, C0, R0: Integer;
+  begin
+    for I := 0 to High(FLevel.Gates) do
+    begin
+      C0 := FLevel.Gates[I].C * Cell;
+      R0 := FLevel.Gates[I].R * Cell;
+      if (AX >= C0) and (AX < C0 + Cell) and (AY >= R0) and (AY < R0 + Cell) then Exit(True);
+    end;
+    Result := False;
+  end;
+
+  { a two pixel length of wall with its top left at (AX, AY), lying flat or standing }
+  procedure Piece(AX, AY: Integer; Flat: Boolean; At: Integer);
+  var
+    Post: Boolean;
+  begin
+    if Gap(AX, AY) then Exit;
+    { a stone post every square, and either side of each opening }
+    if Flat then Post := (At mod Cell < 4) or Gap(AX - 4, AY) or Gap(AX + 4, AY)
+    else Post := (At mod Cell < 4) or Gap(AX, AY - 4) or Gap(AX, AY + 4);
+    if Flat then
+    begin
+      FillRect(AX, AY + Bar, 2, Wide, $FF8A6848);
+      FillRect(AX, AY + Bar, 2, 1, $FFC8A878);
+      FillRect(AX, AY + Bar + Wide - 1, 2, 1, $FF4A3424);
+    end
+    else
+    begin
+      FillRect(AX, AY + Bar, Wide, 2, $FF8A6848);
+      FillRect(AX, AY + Bar, 1, 2, $FFC8A878);
+      FillRect(AX + Wide - 1, AY + Bar, 1, 2, $FF4A3424);
+    end;
+    if Post then
+      if Flat then FillRect(AX, AY + Bar - 1, 2, Wide + 2, $FF5C4430)
+      else FillRect(AX - 1, AY + Bar, Wide + 2, 2, $FF5C4430);
+  end;
+
+  procedure Side(Start, Stop, Across: Integer; Flat: Boolean);
+  var
+    P: Integer;
+  begin
+    P := Start;
+    while P < Stop do
+    begin
+      if Flat then Piece(P, Across, True, P - Start) else Piece(Across, P, False, P - Start);
+      Inc(P, 2);
+    end;
+  end;
+
+begin
+  if Length(FLevel.Gates) = 0 then Exit;
+  L := FLevel.CourseL * Cell;
+  T := FLevel.CourseT * Cell;
+  R := (FLevel.CourseR + 1) * Cell;
+  B := (FLevel.CourseB + 1) * Cell;
+  Side(L - Wide, R + Wide, T - Wide, True);
+  Side(L - Wide, R + Wide, B, True);
+  Side(T, B, L - Wide, False);
+  Side(T, B, R, False);
+end;
+
 { a little yellow trestle with red stripes, standing at (X, Y); faded for an empty place }
 procedure Trestle(X, Y: Single; Size: Integer; Faded: Boolean);
 var
@@ -496,40 +648,21 @@ begin
     Trestle(ScreenW div 2 + (2 * I - (FLevel.SignCount - 1)) * 24, FTrayY, 2, I >= FSignsHeld);
 end;
 
-{ what a cat has in mind, plain to see: a shout over its head and, in its own colour, a target
-  where it is bound }
-procedure TPlay.DrawIntentions;
+{ stars round the head of a cat that ran into a sign.  What a cat means to do shows only in how
+  it holds itself. }
+procedure TPlay.DrawStars;
 var
   I, K: Integer;
-  X, Y, CX, CY, R: Single;
   Cat: TCat;
 begin
   for I := 0 to FSprites.Count - 1 do
     if FSprites[I] is TCat then
     begin
       Cat := TCat(FSprites[I]);
-      { stars round the head of one that ran into a sign }
       if Cat.Trapped then
         for K := 0 to 2 do
           DrawText(Cat.X - 3 + 11 * Cos(FClock * 6 + K * 2.1), Cat.Y + Bar - 18 + 4 * Sin(FClock * 6 + K * 2.1),
             '*', $FFFFF0A0);
-      if not Cat.Looking(X, Y) then Continue;
-
-      { the target: a square that breathes, crossed through the middle }
-      R := 9 + 2 * Sin(FClock * 9);
-      CX := X; CY := Y + Bar;
-      FrameRect(CX - R - 1, CY - R - 1, 2 * R + 2, 2 * R + 2, $FF202030);
-      FrameRect(CX - R, CY - R, 2 * R, 2 * R, Cat.Colour);
-      FrameRect(CX - R + 1, CY - R + 1, 2 * R - 2, 2 * R - 2, Cat.Colour);
-      FillRect(CX - 5, CY - 1, 10, 2, Cat.Colour);
-      FillRect(CX - 1, CY - 5, 2, 10, Cat.Colour);
-
-      { and the shout }
-      CX := Cat.X; CY := Cat.Y + Bar - 24;
-      FillRect(CX - 8, CY - 10, 16, 20, $FF202030);
-      FillRect(CX - 7, CY - 9, 14, 18, Cat.Colour);
-      FillRect(CX - 2, CY + 9, 4, 4, Cat.Colour);
-      DrawText(CX - 4, CY - 8, '!', $FF202030);
     end;
 end;
 
@@ -617,10 +750,11 @@ begin
   DrawText(376, 22, IntToStr(Percent) + '%', $FFF0C848);
   DrawText(448, 4, Phase, C);
   { no tool box on a level without a tool }
-  if (FItem = tlNone) and (FTool = tlNone) then Exit;
+  if not FHasTools then Exit;
   DrawText(544, 12, 'TOOL', $FFA8ACB8);
   FrameRect(592, 3, 34, 34, $FFA8ACB8);
-  if FTool = tlNoisemaker then Image('noisemaker').Draw(593, 4);
+  if FTool = tlNoisemaker then Image('noisemaker').Draw(593, 4)
+  else if FTool = tlMilk then Image('milk', 20).Draw(599, 10);
   { greyed while it recharges, clearing from the top }
   if FCooldown > 0 then
     FillRect(593, 36 - Round(32 * FCooldown / FLevel.Recharge), 32, Round(32 * FCooldown / FLevel.Recharge), $C0202030);

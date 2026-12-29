@@ -92,7 +92,7 @@ var
       for K := 0 to 3 do
       begin
         AC := QC + DC[K]; AR := QR + DR[K];
-        if not L.Open(AC, AR) or (From[AC, AR] >= 0) then Continue;
+        if not L.OnCourse(AC, AR) or (From[AC, AR] >= 0) then Continue;
         From[AC, AR] := QR * NodesX + QC;
         Queue[Tail] := AR * NodesX + AC;
         Inc(Tail);
@@ -112,9 +112,9 @@ begin
   begin
     for I := High(Path) downto 0 do Go(Path[I] mod NodesX, Path[I] div NodesX);
     for K := 1 to TrailBehind div Grain + 1 do
-      if L.Open(C + LastDC, R + LastDR) then Go(C + LastDC, R + LastDR)
-      else if L.Open(C + LastDR, R + LastDC) then Go(C + LastDR, R + LastDC)
-      else if L.Open(C - LastDR, R - LastDC) then Go(C - LastDR, R - LastDC);
+      if L.OnCourse(C + LastDC, R + LastDR) then Go(C + LastDC, R + LastDR)
+      else if L.OnCourse(C + LastDR, R + LastDC) then Go(C + LastDR, R + LastDC)
+      else if L.OnCourse(C - LastDR, R - LastDC) then Go(C - LastDR, R - LastDC);
   end;
   Result := Time;
 end;
@@ -128,6 +128,7 @@ end;
 var
   L: TLevel;
   Lines: TStringList;
+  Outside: Boolean;
   N, I, C, R, NC, NR, DirX, DirY: Integer;
   PX, PY, Took: Single;
 
@@ -220,6 +221,57 @@ begin
   L.PlaceSign(2, 8);
   Check(not L.StepToward(2, 2, 26, 2, NC, NR), 'two signs can shut it in');
   Check(not L.TakeSign(100, 100) and L.TakeSign(32, 8) and L.Open(8, 2) and (Length(L.Signs) = 1), 'taken back');
+  L.Free;
+
+  { an exit: cats can get out to the grass through it, the painter cannot, and a sign shuts it }
+  L := TLevel.Parse(Map(['', '', '', '..c....x', '.....@pppppp', '.....p.....p', '.....ppppppp']));
+  Check((Length(L.Gates) = 1) and (L.CourseL = 5) and (L.CourseT = 4), 'the course and its exit');
+  Check(L.InYard(10, 14) and L.Open(10, 14) and not L.OnCourse(10, 14), 'the grass is for animals');
+  Check(L.InYard(26, 14) and not L.Open(26, 16), 'the wall keeps them out elsewhere');
+  Check(L.StepToward(10, 14, 26, 18, NC, NR), 'in through the exit');
+  Check(Length(L.Route(30, 6, 30, 18)) >= 12, 'and the way goes by it');
+  L.SetSign(7 * Cell + 8, 4 * Cell + 8);
+  Check((Length(L.Signs) = 1) and (L.Signs[0].Y = (3 * Cell + 8) div Grain) and L.Open(30, 18),
+    'at the mouth the sign goes across the exit, not the path');
+  Check(not L.StepToward(10, 14, 26, 18, NC, NR), 'and shuts it');
+  Check(L.AnyReachable(10, 14, C, R) and L.InYard(C, R), 'still free to roam the grass');
+  Check(L.TakeSign(7 * Cell + 8, 4 * Cell + 8) and L.StepToward(10, 14, 26, 18, NC, NR), 'taken back from the mouth');
+
+  Check(L.ExitAt(7, 4, DirX, DirY) and (DirX = 0) and (DirY = -1) and not L.ExitAt(8, 4, DirX, DirY), 'where the way out is');
+
+  { the painter goes out by the exit, wanders, and comes back }
+  PX := 7 * Cell + 8; PY := 4 * Cell + 8; DirX := 1; DirY := 0; Outside := False;
+  L.Walk(PX, PY, DirX, DirY, Outside, 0, -1, 16);
+  Check((PX = 120) and (PY = 3 * Cell + 8) and not Outside, 'up into the exit');
+  L.Walk(PX, PY, DirX, DirY, Outside, 0, -1, 20);
+  Check(Outside and (PY < 40), 'and on out');
+  L.Walk(PX, PY, DirX, DirY, Outside, -1, 0, 40);
+  Check(Outside and (PX = 80), 'free on the grass');
+  L.Walk(PX, PY, DirX, DirY, Outside, 0, 1, 100);
+  Check((PY + BodyHalf <= L.CourseT * Cell - WallWide + 0.01) and Outside, 'the wall stops him elsewhere');
+  L.Walk(PX, PY, DirX, DirY, Outside, 1, 0, 36);
+  L.Walk(PX, PY, DirX, DirY, Outside, 0, -1, 2);
+  L.Walk(PX, PY, DirX, DirY, Outside, 1, 0, 2);
+  L.Walk(PX, PY, DirX, DirY, Outside, 0, 1, 16);
+  Check(not Outside and (PY = 4 * Cell + 8), 'back in by the exit: ' + Format('%.0f,%.0f', [PX, PY]));
+  L.Free;
+
+  { milk: smelt within reach, drunk away, then gone }
+  L := Ring;
+  Check(L.NearestSaucer(8, 8) < 0, 'no milk yet');
+  L.PutSaucer(56, 8, 200, 100);
+  Check((L.NearestSaucer(8, 8) = 0) and (L.NearestSaucer(8 + L.Sniff + 60, 8) < 0), 'smelt near, not far');
+  Check(not L.TakeEmpty(0, PX, PY), 'not empty yet');
+  L.Sip(0, L.MilkTime + 0.1);
+  Check((L.NearestSaucer(8, 8) < 0) and L.TakeEmpty(0, PX, PY) and (PX = 200) and (Length(L.Saucers) = 0),
+    'drunk, and goes back where it came from');
+  L.PutSaucer(56, 8, 200, 100);
+  Check(L.TakeSaucer(60, 8, PX, PY) and (PY = 100), 'or is picked up again');
+  L.Free;
+
+  { tools may start out on the grass, and are no part of the paths there }
+  L := TLevel.Parse(Map(['', '', '.m', '.......x', '.....@pppppp.n', '.....p.....p', '.....ppppppp']));
+  Check((L.CourseL = 5) and (L.CourseR = 11) and (L.Parts > 0) and (Length(L.Spawns) = 2), 'tools outside');
   L.Free;
 
   Lines := TStringList.Create;
