@@ -29,7 +29,7 @@ type
   end;
   TPestClass = class of TPest;
 
-  { The ginger cat.  Heads for the painter, now and then for wet paint, and leaves paw prints.
+  { The grey cat.  Heads for the painter, now and then for wet paint, and leaves paw prints.
     Can be pushed. }
   TCat = class(TPest)
   private
@@ -39,10 +39,14 @@ type
     FGoalX, FGoalY: Integer;
     FInterest: Single;               { time until it thinks of something else }
     FLook: Single;                   { eyeing where it means to go }
+    FStamina: Single;                { walking left in it before it sits }
+    FRoute: TWay;          { the way it showed }
+    FTrap: Single;                   { startled by a sign it was pushed into }
     FRest, FStepX, FStepY: Single;   { FStep: where the last paw print was }
     FPushX, FPushY, FPushed: Integer;   { being sent back to a junction }
     procedure NewIdea;
     function PushOn: Boolean;
+    procedure Trap;
     function Apart(PX, PY: Single): Single;   { from the nearest other cat or where it is bound }
   protected
     function PaintTaste: Single; virtual;     { how often wet paint wins over the painter }
@@ -57,14 +61,18 @@ type
     procedure Shove(DX, DY: Single); override;
     { sizing up its next move: true while it does, with the pixel it has in mind }
     function Looking(out AtX, AtY: Single): Boolean;
+    function Trapped: Boolean;
+    function Plan: TWay;              { the way it has in mind, in walking points }
+    function Colour: LongWord; virtual;
   end;
 
-  { The grey cat.  Loves wet paint, well away from the ginger one, which it does not care for. }
-  TGreyCat = class(TCat)
+  { The ginger cat.  Loves wet paint, well away from the grey one, which it does not care for. }
+  TGingerCat = class(TCat)
   protected
     function PaintTaste: Single; override;
     function Timid: Boolean; override;
   public
+    function Colour: LongWord; override;
     class function Letter: Char; override;
     class function Art: string; override;
   end;
@@ -88,6 +96,9 @@ const
 function PestClass(Letter: Char): TPestClass;   { nil when the letter is not a pest }
 
 implementation
+
+const
+  StandTime = 0.35;   { from sitting to pointing }
 
 function Centre(N: Integer): Single;
 begin
@@ -117,16 +128,18 @@ begin
   FAtX := Round(X / Grain); FAtY := Round(Y / Grain);
   FStepX := X; FStepY := Y;
   FRest := 2;   { a moment's peace at the start }
+  Frame := 2;
+  FStamina := Level.CatWalk;
 end;
 
 class function TCat.Letter: Char;
 begin
-  Result := 'c';
+  Result := 'g';
 end;
 
 class function TCat.Art: string;
 begin
-  Result := 'cat';
+  Result := 'cat-grey';
 end;
 
 function TCat.PaintTaste: Single;
@@ -139,24 +152,24 @@ begin
   Result := False;
 end;
 
-function TGreyCat.PaintTaste: Single;
+function TGingerCat.PaintTaste: Single;
 begin
   Result := 0.85;
 end;
 
-function TGreyCat.Timid: Boolean;
+function TGingerCat.Timid: Boolean;
 begin
   Result := True;
 end;
 
-class function TGreyCat.Letter: Char;
+class function TGingerCat.Letter: Char;
 begin
-  Result := 'g';
+  Result := 'c';
 end;
 
-class function TGreyCat.Art: string;
+class function TGingerCat.Art: string;
 begin
-  Result := 'cat-grey';
+  Result := 'cat';
 end;
 
 function TCat.Apart(PX, PY: Single): Single;
@@ -184,7 +197,7 @@ var
   Pick: TPoint;
 begin
   FInterest := 3 + Random * 4;
-  FLook := 0.9;
+  FLook := Level.CatLook;
   FAfterPaint := Random < PaintTaste;
   if not FAfterPaint then Exit;
   SetLength(Wet, PCols * PRows);
@@ -226,7 +239,11 @@ begin
     if not FAfterPaint then Level.NearestOpen(PainterX, PainterY, FGoalX, FGoalY);
     if Level.StepToward(FAtX, FAtY, FGoalX, FGoalY, NX, NY) then
     begin
-      if Fresh then Exit;   { it looks before it goes }
+      if Fresh then
+      begin
+        FRoute := Level.Route(FAtX, FAtY, FGoalX, FGoalY);
+        Exit;   { it looks before it goes }
+      end;
       FTargetX := NX;
       FTargetY := NY;
       FMoving := True;
@@ -254,20 +271,56 @@ begin
   FRest := 1;   { nowhere to go: sit }
 end;
 
+procedure TCat.Trap;
+begin
+  FTrap := Level.TrapTime;
+  FMoving := False;
+  FShoved := False;
+  FLook := 0;
+  FRest := 0;
+  FInterest := 0;
+end;
+
+function TCat.Plan: TWay;
+begin
+  Result := FRoute;
+end;
+
+function TCat.Colour: LongWord;
+begin
+  Result := $FFD8DCF0;
+end;
+
+function TGingerCat.Colour: LongWord;
+begin
+  Result := $FFFF8820;
+end;
+
+function TCat.Trapped: Boolean;
+begin
+  Result := FTrap > 0;
+end;
+
 function TCat.Looking(out AtX, AtY: Single): Boolean;
 begin
   AtX := FGoalX * Grain;
   AtY := FGoalY * Grain;
-  Result := (FLook > 0) and (FRest <= 0) and not FMoving;
+  Result := (FLook > 0) and (FRest <= 0) and (FTrap <= 0) and not FMoving;
 end;
 
 function TCat.Think(Dt: Single): Boolean;
 var
-  DX, DY, Dist, Step: Single;
+  DX, DY, Dist, Step, Face: Single;
   I: Integer;
 begin
   Result := False;
   FInterest := FInterest - Dt;
+  if FTrap > 0 then
+  begin
+    Frame := 2;
+    FTrap := FTrap - Dt;
+    Exit;
+  end;
   { no love lost: the timid one makes off }
   if Timid and not FShoved and (Flock <> nil) then
     for I := 0 to Flock.Count - 1 do
@@ -276,13 +329,24 @@ begin
         Shove(X - TCat(Flock[I]).X + 0.01, Y - TCat(Flock[I]).Y);
   if FRest > 0 then
   begin
+    Frame := 2;
     FRest := FRest - Dt;
     Exit;
   end;
   if not FMoving and (FLook > 0) then
   begin
+    { up on its feet for a moment, then pointing the way until it is off }
+    if FLook > Level.CatLook - StandTime then Frame := 0 else Frame := 3;
     FLook := FLook - Dt;
-    if FGoalX * Grain <> X then FlipX := FGoalX * Grain < X;
+    { it faces the first way it will have to go sideways, else towards the target }
+    Face := FGoalX * Grain - X;
+    for I := 0 to High(FRoute) do
+      if Abs(FRoute[I].X * Grain - X) >= Grain then
+      begin
+        Face := FRoute[I].X * Grain - X;
+        Break;
+      end;
+    if Face <> 0 then FlipX := Face < 0;
     Exit;
   end;
   if not FMoving then Choose;
@@ -299,7 +363,16 @@ begin
     FMoving := False;
     FAtX := FTargetX; FAtY := FTargetY;
     if FShoved and PushOn then Exit;
-    if FShoved then FRest := 1.5 else if Random < 0.01 then FRest := Random * 1.2;
+    if FTrap > 0 then Exit;
+    { a shove leaves it put out for a moment; and after a bit of walking it sits down, then has
+      a new idea }
+    if FShoved then FRest := 1.5
+    else if FStamina <= 0 then
+    begin
+      FRest := Level.CatPause * (0.5 + Random);
+      FStamina := Level.CatWalk * (0.5 + Random);
+      FInterest := 0;
+    end;
     FShoved := False;
   end
   else
@@ -310,6 +383,7 @@ begin
   end;
   Age := Age + Dt;
   Frame := Trunc(Age * 6) and 1;
+  if not FShoved then FStamina := FStamina - Dt;
 
   FAtX := Round(X / Grain);
   FAtY := Round(Y / Grain);
@@ -325,6 +399,11 @@ function TCat.PushOn: Boolean;
 
   function Go(AX, AY: Integer): Boolean;
   begin
+    if Level.Signed(FAtX + AX, FAtY + AY) then
+    begin
+      Trap;
+      Exit(True);   { the push ends here }
+    end;
     Result := Level.Open(FAtX + AX, FAtY + AY);
     if not Result then Exit;
     FPushX := AX; FPushY := AY;
@@ -347,6 +426,11 @@ procedure TCat.Shove(DX, DY: Single);
 
   function Try_(StepX, StepY: Integer): Boolean;
   begin
+    if ((StepX <> 0) or (StepY <> 0)) and Level.Signed(FAtX + StepX, FAtY + StepY) then
+    begin
+      Trap;
+      Exit(True);
+    end;
     Result := ((StepX <> 0) or (StepY <> 0)) and Level.Open(FAtX + StepX, FAtY + StepY);
     if not Result then Exit;
     FPushX := StepX; FPushY := StepY; FPushed := 1;
@@ -360,7 +444,7 @@ procedure TCat.Shove(DX, DY: Single);
   end;
 
 begin
-  if FShoved then Exit;
+  if FShoved or (FTrap > 0) then Exit;   { a trapped cat will not budge }
   if Abs(DX) >= Abs(DY) then
   begin
     if not Try_(Sign(DX), 0) then Try_(0, Sign(DY));
@@ -452,7 +536,7 @@ begin
 end;
 
 const
-  Kinds: array[0..2] of TPestClass = (TCat, TGreyCat, TBird);
+  Kinds: array[0..2] of TPestClass = (TCat, TGingerCat, TBird);
 
 function PestClass(Letter: Char): TPestClass;
 var

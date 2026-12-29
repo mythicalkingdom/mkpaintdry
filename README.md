@@ -21,11 +21,13 @@ be clean at the end.
   is painted, with no paw prints or mess on it.
 - A coat goes purple, blue, teal, then yellow when dry. Animals cannot harm dry paint.
   Touched-up paint needs a little time to dry, so damage near the end is costly.
-- A cat looks before it goes: watch for the `!` and the orange frame. The ginger one mostly follows
-  you; the grey one goes for wet paint and keeps away from the ginger. Walk into either and it runs
+- A cat sits down often. Before it takes off it stands, then points like a gun dog, while the `!`,
+  a dotted route and a target show where it is bound. The grey one mostly follows
+  you; the ginger one goes for wet paint and keeps away from the grey. Walk into either and it runs
   back to a junction.
 - **Wet paint signs** (X, gamepad B, or upper right of the screen) stop cats. Press where you stand to
-  set one down, and again beside it to pick it up.
+  set one down, and again beside it to pick it up. Push a cat into one and it is trapped for a few
+  seconds: it stays put, stars and all.
 - The bird flies over everything and leaves messes. Only the noisemaker moves it, and it takes a while
   to recharge (Space, gamepad A, or lower right of the screen).
 

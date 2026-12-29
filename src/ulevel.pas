@@ -6,7 +6,7 @@ unit ulevel;
 interface
 
 uses
-  Classes, SysUtils, Math;
+  Classes, SysUtils, Math, Types;
 
 const
   Cols = 40;
@@ -40,6 +40,7 @@ const
 type
   { ptNone: not to be painted.  The last three need another coat. }
   TPaint = (ptNone, ptBare, ptCoated, ptPaws, ptMess);
+  TWay = array of TPoint;
 
   TSpawn = record
     Kind: Char;
@@ -72,6 +73,10 @@ type
     Lazy: Integer;            { percent of their speed the animals have while you paint }
     SignCount: Integer;       { wet paint signs to start with }
     Recharge: Single;         { seconds between uses of a tool }
+    CatWalk: Single;          { seconds a cat walks before it sits down, give or take half }
+    CatPause: Single;         { seconds it sits, give or take half }
+    CatLook: Single;          { seconds it shows where it means to go before setting off }
+    TrapTime: Single;         { seconds a cat stays put after being pushed into a sign }
     Guarding: Boolean;        { the second part: all painted, now keeping it until it is dry }
     Signs: array of record X, Y: Integer; end;   { walking points }
     PainterSpeed, CatSpeed, BirdSpeed: Single;   { pixels a second }
@@ -97,8 +102,11 @@ type
     { points, Grain pixels apart, along the paths: is one there?  the nearest to a pixel; and the
       next on a shortest way (False when already there or no way) }
     function Open(X, Y: Integer): Boolean;
+    function Signed(X, Y: Integer): Boolean;         { path, but closed by a sign }
     function NearestOpen(PX, PY: Single; out X, Y: Integer): Boolean;
     function StepToward(X, Y, GoalX, GoalY: Integer; out NextX, NextY: Integer): Boolean;
+    { every point of that way, the goal last; empty when there is none }
+    function Route(X, Y, GoalX, GoalY: Integer): TWay;
 
     { wet paint signs: the painter passes them, animals on foot do not }
     procedure PlaceSign(X, Y: Integer);
@@ -173,6 +181,10 @@ begin
     Lazy := 50;
     SignCount := 2;
     Recharge := 8;
+    CatWalk := 2;
+    CatPause := 2;
+    CatLook := 2;
+    TrapTime := 5;
     PainterSpeed := 120;
     CatSpeed := 40;
     BirdSpeed := 55;
@@ -199,6 +211,10 @@ begin
         else if Key = 'lazy' then Lazy := StrToInt(Value)
         else if Key = 'signs' then SignCount := StrToInt(Value)
         else if Key = 'recharge' then Recharge := StrToInt(Value)
+        else if Key = 'pause' then CatPause := StrToInt(Value)
+        else if Key = 'walk' then CatWalk := StrToInt(Value)
+        else if Key = 'look' then CatLook := StrToInt(Value)
+        else if Key = 'trapped' then TrapTime := StrToInt(Value)
         else if Key = 'painter' then PainterSpeed := StrToInt(Value)
         else if Key = 'cat' then CatSpeed := StrToInt(Value)
         else if Key = 'bird' then BirdSpeed := StrToInt(Value)
@@ -423,6 +439,12 @@ begin
     (FBlocked[X, Y] = 0);
 end;
 
+function TLevel.Signed(X, Y: Integer): Boolean;
+begin
+  Result := (X >= 0) and (Y >= 0) and (X < NodesX) and (Y < NodesY) and FOpen[X, Y] and
+    (FBlocked[X, Y] > 0);
+end;
+
 procedure TLevel.Close(X, Y, By: Integer);
 var
   AX, AY: Integer;
@@ -526,6 +548,46 @@ begin
       end;
       if not Open(AX, AY) or Seen[AX, AY] then Continue;
       Seen[AX, AY] := True;
+      Queue[Tail] := AY * NodesX + AX;
+      Inc(Tail);
+    end;
+  end;
+end;
+
+function TLevel.Route(X, Y, GoalX, GoalY: Integer): TWay;
+var
+  Towards: array[0..NodesX * NodesY - 1] of Integer;   { the next point on the way to the goal }
+  Queue: array[0..NodesX * NodesY - 1] of Integer;
+  Head, Tail, I, QX, QY, AX, AY, At, N: Integer;
+begin
+  Result := nil;
+  if not Open(GoalX, GoalY) or (X < 0) or (Y < 0) or (X >= NodesX) or (Y >= NodesY) then Exit;
+  FillChar(Towards, SizeOf(Towards), $FF);
+  At := GoalY * NodesX + GoalX;   { once: FPC's aarch64 code trips on it repeated }
+  Towards[At] := At;
+  Queue[0] := At;
+  Head := 0; Tail := 1;
+  while Head < Tail do
+  begin
+    QX := Queue[Head] mod NodesX; QY := Queue[Head] div NodesX;
+    Inc(Head);
+    for I := 0 to 3 do
+    begin
+      AX := QX + DC[I]; AY := QY + DR[I];
+      if (AX = X) and (AY = Y) then
+      begin
+        At := QY * NodesX + QX;
+        N := 0;
+        repeat
+          SetLength(Result, N + 1);
+          Result[N] := Point(At mod NodesX, At div NodesX);
+          Inc(N);
+          if At = Towards[At] then Exit;
+          At := Towards[At];
+        until False;
+      end;
+      if not Open(AX, AY) or (Towards[AY * NodesX + AX] >= 0) then Continue;
+      Towards[AY * NodesX + AX] := QY * NodesX + QX;
       Queue[Tail] := AY * NodesX + AX;
       Inc(Tail);
     end;
@@ -644,14 +706,14 @@ end;
 
 function TLevel.Paw(PX, PY: Single): Boolean;
 const
-  ToeX: array[0..2] of Single = (-4, 0, 4);
-  ToeY: array[0..2] of Single = (-2, -4, -2);
+  ToeX: array[0..2] of Single = (-3, 0, 3);
+  ToeY: array[0..2] of Single = (-5, -7, -5);
 var
   I: Integer;
 begin
-  Result := Oval(Self, PX, PY + 2, 1, 0, 4, 3, ptPaws);
+  Result := Oval(Self, PX, PY - 2, 1, 0, 2.5, 2, ptPaws);
   for I := 0 to 2 do
-    if Oval(Self, PX + ToeX[I], PY + ToeY[I], 1, 0, 1.8, 1.8, ptPaws) then Result := True;
+    if Oval(Self, PX + ToeX[I], PY + ToeY[I], 1, 0, 1.4, 1.4, ptPaws) then Result := True;
 end;
 
 function TLevel.Mess(PX, PY: Single): Boolean;

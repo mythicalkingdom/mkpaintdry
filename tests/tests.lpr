@@ -171,6 +171,7 @@ begin
     Inc(I);
   end;
   Check((C = 26) and (R = 14) and (I = 36), 'there by a shortest way: ' + IntToStr(I));
+  Check((Length(L.Route(2, 2, 26, 14)) = 36) and (L.Route(2, 2, 26, 14)[35].X = 26), 'the whole route');
   L.Free;
 
   { the brush trails; paint dries from the moment it is laid }
@@ -201,7 +202,7 @@ begin
   Check(L.Paw(88, 8), 'the new can still be spoiled');
   Walk(72, 104);
   L.Dry(6.1);
-  Check(L.IsDry(88 div Patch, 10 div Patch) and not L.SquareDry(5, 0),
+  Check(L.IsDry(88 div Patch, 6 div Patch) and not L.SquareDry(5, 0),
     'touched up paint dries in its own time, the older paint around it in its own');
   L.Dry(8);
   Check(L.SquareDry(5, 0) and L.SquareDry(4, 0), 'all dry in the end');

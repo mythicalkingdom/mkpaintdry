@@ -89,6 +89,42 @@ def cat(step, fur=(232, 150, 60), dark=(180, 100, 40), pale=(250, 225, 190)):
     return a.outline()
 
 
+def cat_sit(fur=(232, 150, 60), dark=(180, 100, 40), pale=(250, 225, 190)):
+    a = Img()
+    a.line(9, 27, 3, 26, fur, 3); a.line(3, 26, 3, 21, fur, 3)          # tail curled out behind
+    a.oval(14, 22, 7.5, 8, fur)                                          # haunches
+    a.oval(18, 19, 6, 8, fur)
+    for y in (17, 20, 23):
+        a.rect(8, y, 5, 2, dark)
+    a.rect(19, 22, 3, 8, fur); a.rect(23, 22, 3, 8, fur)                 # straight front legs
+    a.rect(19, 29, 4, 2, pale); a.rect(23, 29, 4, 2, pale)
+    a.oval(22, 11, 6.5, 6, fur)
+    for x in (17, 24):
+        a.rect(x, 4, 4, 3, fur); a.rect(x + 1, 2, 2, 2, fur)
+    a.oval(23, 14, 4, 2.5, pale)
+    a.rect(20, 9, 2, 3, (60, 140, 60)); a.rect(25, 9, 2, 3, (60, 140, 60)); a.rect(23, 13, 2, 1, (200, 90, 90))
+    return a.outline()
+
+
+def cat_point(fur=(232, 150, 60), dark=(180, 100, 40), pale=(250, 225, 190)):
+    """stretched out like a gun dog: tail straight back, nose forward, one paw up"""
+    a = Img()
+    a.line(1, 16, 8, 18, fur, 3); a.rect(1, 16, 3, 3, pale)              # tail, dead straight
+    a.oval(14, 20, 9, 5, fur)
+    for x in (9, 13, 17):
+        a.rect(x, 15, 2, 5, dark)
+    a.line(8, 22, 5, 28, fur, 3); a.line(12, 23, 12, 28, fur, 3)         # hind legs braced
+    a.line(19, 23, 19, 28, fur, 3)                                       # one front leg down
+    a.line(21, 21, 27, 23, fur, 3); a.line(28, 24, 27, 27, fur, 2)       # the other crooked up
+    a.rect(27, 27, 3, 2, pale)
+    a.oval(24, 17, 5.5, 5, fur)
+    for x in (20, 25):
+        a.rect(x, 11, 3, 3, fur); a.rect(x + 1, 9, 2, 2, fur)
+    a.oval(27, 19, 3.5, 2.2, pale)
+    a.rect(23, 15, 2, 2, (60, 140, 60)); a.rect(27, 15, 2, 2, (60, 140, 60)); a.rect(29, 18, 2, 1, (200, 90, 90))
+    return a.outline()
+
+
 def bird(step):
     a = Img()
     body, wing, beak = (90, 100, 130), (60, 68, 96), (240, 180, 50)
@@ -271,9 +307,9 @@ os.makedirs(OUT, exist_ok=True)
 save("painter", painter(0), painter(1))
 save("title-painter", title_painter(0), title_painter(1))
 save("title-cat", title_cat(0), title_cat(1))
-save("cat", cat(0), cat(1))
+save("cat", cat(0), cat(1), cat_sit(), cat_point())
 grey = dict(fur=(150, 152, 166), dark=(96, 98, 114), pale=(226, 228, 236))
-save("cat-grey", cat(0, **grey), cat(1, **grey))
+save("cat-grey", cat(0, **grey), cat(1, **grey), cat_sit(**grey), cat_point(**grey))
 save("bird", bird(0), bird(1))
 save("noisemaker", noisemaker())
 save("grass", grass(1))
