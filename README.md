@@ -1,11 +1,12 @@
 # Watching Paint Dry
 
 You are a painter. Get each level's area painted **and dry** before the time runs out, while animals walk across it.
-Built on the [mkgame](mkgame) engine (a git submodule), for desktop and Android.
+Built on the [mkgame](mkgame) engine (a git submodule), for Linux, Windows and Android.
 
     git submodule update --init            # after a fresh clone
     mkgame/tools/build.sh . run            # desktop
     mkgame/tools/build.sh . install        # Android: build, install and start
+    mkgame/tools/build.sh . windows        # Windows zip, cross-compiled from Linux
 
 ## Playing
 
