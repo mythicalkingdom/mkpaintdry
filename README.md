@@ -39,7 +39,7 @@ be clean at the end. It is only passed once no paint is wet at all.
 - **The dog** (level 3) adores you and cannot be pushed. It follows you about, leaving big prints, and
   cats will not stay near it. A play bow means it is about to set off. A **bone** keeps it busy, and
   a wet paint sign blocks its way.
-- The bird flies over everything and leaves messes. Only the noisemaker moves it, and it takes a while
+- The bird (level 4) flies over everything and leaves messes. Only the noisemaker moves it, and it takes a while
   to recharge (Space, gamepad A, or lower right of the screen).
 
 ## Making levels
