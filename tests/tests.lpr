@@ -128,6 +128,7 @@ end;
 var
   L: TLevel;
   Lines: TStringList;
+  Bait: Char;
   Outside: Boolean;
   N, I, C, R, NC, NR, DirX, DirY: Integer;
   PX, PY, Took: Single;
@@ -207,6 +208,8 @@ begin
     'touched up paint dries in its own time, the older paint around it in its own');
   L.Dry(8);
   Check(L.SquareDry(5, 0) and L.SquareDry(4, 0), 'all dry in the end');
+  L.Left[88 div Patch, 8 div Patch] := 3;
+  Check(L.SquareDry(5, 0) and (Abs(L.WetFor - 3) < 0.1) and not L.Done, 'one wet spot and it is not over');
   L.Free;
 
   { a wet paint sign stops animals, and can be taken back }
@@ -256,17 +259,18 @@ begin
   Check(not Outside and (PY = 4 * Cell + 8), 'back in by the exit: ' + Format('%.0f,%.0f', [PX, PY]));
   L.Free;
 
-  { milk: smelt within reach, drunk away, then gone }
+  { milk and bones: each smelt by its own, within reach, finished, then gone }
   L := Ring;
-  Check(L.NearestSaucer(8, 8) < 0, 'no milk yet');
-  L.PutSaucer(56, 8, 200, 100);
-  Check((L.NearestSaucer(8, 8) = 0) and (L.NearestSaucer(8 + L.Sniff + 60, 8) < 0), 'smelt near, not far');
-  Check(not L.TakeEmpty(0, PX, PY), 'not empty yet');
-  L.Sip(0, L.MilkTime + 0.1);
-  Check((L.NearestSaucer(8, 8) < 0) and L.TakeEmpty(0, PX, PY) and (PX = 200) and (Length(L.Saucers) = 0),
-    'drunk, and goes back where it came from');
-  L.PutSaucer(56, 8, 200, 100);
-  Check(L.TakeSaucer(60, 8, PX, PY) and (PY = 100), 'or is picked up again');
+  Check(L.NearestBait('m', 8, 8) < 0, 'no milk yet');
+  L.PutBait('m', 56, 8, 200, 100);
+  Check((L.NearestBait('m', 8, 8) = 0) and (L.NearestBait('m', 8 + L.Sniff + 60, 8) < 0), 'smelt near, not far');
+  Check(L.NearestBait('o', 8, 8) < 0, 'milk is nothing to a dog');
+  Check(not L.TakeEmpty(0, Bait, PX, PY), 'not empty yet');
+  L.Consume(0, L.MilkTime + 0.1);
+  Check((L.NearestBait('m', 8, 8) < 0) and L.TakeEmpty(0, Bait, PX, PY) and (Bait = 'm') and (PX = 200) and
+    (Length(L.Baits) = 0), 'finished, and goes back where it came from');
+  L.PutBait('o', 56, 8, 200, 100);
+  Check(L.TakeBait(60, 8, Bait, PX, PY) and (Bait = 'o') and (PY = 100), 'or is picked up again');
   L.Free;
 
   { tools may start out on the grass, and are no part of the paths there }

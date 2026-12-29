@@ -15,7 +15,7 @@ Arrows, gamepad or the left half of a touch screen to walk. Space or the right h
 Each level has two parts. First **paint** every path before the time runs out; the animals are lazy
 while you do, a good moment to learn their ways. Then **guard** it until your last coat is dry.
 Paint dries from the moment it is laid, so what you paint first is safe soonest, and everything must
-be clean at the end.
+be clean at the end. It is only passed once no paint is wet at all.
 
 - You keep to the paths. Bends are followed for you; at a junction, choose your way.
 - The course is walled, with exits. Cats wander out on the grass and come back in through them, and
@@ -36,10 +36,16 @@ be clean at the end.
   another leaves the first in its place.
 - A **saucer of milk** (level 2) is set down with Space. Cats that smell it go and drink, which keeps
   them out of the way. Once empty it turns up again where you found it.
+- **The dog** (level 3) adores you and cannot be pushed. It follows you about, leaving big prints, and
+  cats will not stay near it. A play bow means it is about to set off. A **bone** keeps it busy, and
+  a wet paint sign blocks its way.
 - The bird flies over everything and leaves messes. Only the noisemaker moves it, and it takes a while
   to recharge (Space, gamepad A, or lower right of the screen).
 
 ## Making levels
+
+To try one out, start the built game on it: `build/desktop/mkpaintdry --level 3` (on Windows,
+`mkpaintdry.exe --level 3`).
 
 Each level is a text file, `assets/level1.txt`, `level2.txt` and so on, played in order. Its top lines set
 the time, drying time, speeds and brush for that level, and the map is drawn in letters; both are explained

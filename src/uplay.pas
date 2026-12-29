@@ -34,9 +34,8 @@ type
     FTrayY: Single;                 { where they wait, below the paths }
     { tools lying about; Kind = tlNone for a place now empty }
     FItems: array of record Kind: TTool; X, Y: Single; Armed: Boolean; end;
-    FHomeX, FHomeY: Single;         { where the saucer in hand came from }
-    FSaucers: array of record HX, HY: Single; end;   { saucers out, by their homes }
-    FSaucerArmed, FHasTools: Boolean;
+    FHomeX, FHomeY: Single;         { where the bait in hand was got }
+    FBaitArmed, FHasTools: Boolean;
     FState: TState;
     FNumber, FLives: Integer;
     FTimeLeft, FWait, FCooldown, FRing, FClock, FRingX, FRingY: Single;
@@ -73,6 +72,9 @@ type
 implementation
 
 const
+  BaitLetter: array[tlMilk..tlBone] of Char = ('m', 'o');
+
+const
   Bar = 40;           { height of the status bar above the field }
   Lives = 3;
 
@@ -89,11 +91,30 @@ begin
   SDL_free(Data);
 end;
 
+{ --level 3 (or --level=3) on the command line starts there, for trying a level out }
+function FirstLevel: Integer;
+var
+  I: Integer;
+  S: string;
+begin
+  Result := 1;
+  for I := 1 to ParamCount do
+  begin
+    S := ParamStr(I);
+    if (S = '--level') and (I < ParamCount) then Result := StrToIntDef(ParamStr(I + 1), 1)
+    else if Copy(S, 1, 8) = '--level=' then Result := StrToIntDef(Copy(S, 9, 9), 1);
+  end;
+  if LevelText(Result) = '' then
+  begin
+    WriteLn('no level ', Result, ': starting at 1');
+    Result := 1;
+  end;
+end;
+
 constructor TPlay.Create;
 begin
   inherited;
-  { MKPD_LEVEL=2 starts there, for trying a level out }
-  FNumber := StrToIntDef(GetEnvironmentVariable('MKPD_LEVEL'), 1);
+  FNumber := FirstLevel;
   TouchAlt := True;     { upper right of a touch screen: signs }
   FLives := Lives;
 end;
@@ -172,7 +193,6 @@ begin
   FLaneX := 0; FLaneY := 0;
   FOut := False;
   SetLength(FItems, 0);
-  SetLength(FSaucers, 0);
   FHasTools := False;
   for I := 0 to High(FLevel.Spawns) do
     with FLevel.Spawns[I] do
@@ -184,6 +204,8 @@ begin
         AddItem(tlNoisemaker, C * Cell + Cell / 2, R * Cell + Cell / 2)
       else if Kind = 'm' then
         AddItem(tlMilk, C * Cell + Cell / 2, R * Cell + Cell / 2)
+      else if Kind = 'o' then
+        AddItem(tlBone, C * Cell + Cell / 2, R * Cell + Cell / 2)
       else
         raise Exception.Create('level: unknown letter ' + Kind);
     end;
@@ -221,12 +243,12 @@ var
   I: Integer;
 begin
   if (FTool = tlNone) or (FCooldown > 0) then Exit;
-  if FTool = tlMilk then
+  if FTool in [tlMilk, tlBone] then
   begin
-    { set it down where he stands; the cats will find it }
-    FLevel.PutSaucer(FPainter.X, FPainter.Y, FHomeX, FHomeY);
+    { set it down where he stands; whoever likes it will find it }
+    FLevel.PutBait(BaitLetter[FTool], FPainter.X, FPainter.Y, FHomeX, FHomeY);
     FTool := tlNone;
-    FSaucerArmed := False;
+    FBaitArmed := False;
     FPickUp.Play;
     Exit;
   end;
@@ -250,26 +272,26 @@ begin
   FHasTools := True;
 end;
 
-{ picking up, and saucers coming home when they are licked clean }
+{ picking up, and saucers and bones coming home when they are finished }
 procedure TPlay.Tools(Dt: Single);
 var
   I, J: Integer;
   Gap, HX, HY: Single;
   Swap: TTool;
+  Kind: Char;
 begin
   for I := 0 to High(FItems) do
   begin
     Gap := Hypot(FPainter.X - FItems[I].X, FPainter.Y - FItems[I].Y);
     if Gap > 20 then FItems[I].Armed := True
-    { one tool at a time: picking one up leaves the other in its place.  A saucer in hand
-      has its own place to go back to, so it is only swapped for nothing }
-    else if (Gap < 12) and FItems[I].Armed and (FItems[I].Kind <> tlNone) and (FTool <> tlMilk) then
+    { one tool at a time: picking one up leaves the other in its place }
+    else if (Gap < 12) and FItems[I].Armed and (FItems[I].Kind <> tlNone) then
     begin
       Swap := FTool;
       FTool := FItems[I].Kind;
       FItems[I].Kind := Swap;
       FItems[I].Armed := False;
-      if FTool = tlMilk then
+      if FTool in [tlMilk, tlBone] then
       begin
         FHomeX := FItems[I].X; FHomeY := FItems[I].Y;
       end;
@@ -277,25 +299,28 @@ begin
     end;
   end;
 
-  { a saucer set down can be taken up again, once he has stepped away from it }
-  if not FSaucerArmed then
+  { a bait set down can be taken up again, once he has stepped away from it }
+  if not FBaitArmed then
   begin
-    FSaucerArmed := True;
-    for I := 0 to High(FLevel.Saucers) do
-      if Hypot(FPainter.X - FLevel.Saucers[I].X, FPainter.Y - FLevel.Saucers[I].Y) <= 16 then
-        FSaucerArmed := False;
+    FBaitArmed := True;
+    for I := 0 to High(FLevel.Baits) do
+      if Hypot(FPainter.X - FLevel.Baits[I].X, FPainter.Y - FLevel.Baits[I].Y) <= 16 then
+        FBaitArmed := False;
   end
-  else if (FTool = tlNone) and FLevel.TakeSaucer(FPainter.X, FPainter.Y, HX, HY) then
+  else if (FTool = tlNone) and FLevel.TakeBait(FPainter.X, FPainter.Y, Kind, HX, HY) then
   begin
-    FTool := tlMilk;
+    if Kind = 'o' then FTool := tlBone else FTool := tlMilk;
     FHomeX := HX; FHomeY := HY;
     FPickUp.Play;
   end;
 
-  { empty ones go back to where they came from, full again }
+  { finished ones go back to where they were got, as good as new }
   J := 0;
-  while J <= High(FLevel.Saucers) do
-    if (FLevel.Saucers[J].Milk <= 0) and FLevel.TakeEmpty(J, HX, HY) then AddItem(tlMilk, HX, HY)
+  while J <= High(FLevel.Baits) do
+    if (FLevel.Baits[J].Left <= 0) and FLevel.TakeEmpty(J, Kind, HX, HY) then
+    begin
+      if Kind = 'o' then AddItem(tlBone, HX, HY) else AddItem(tlMilk, HX, HY);
+    end
     else Inc(J);
 end;
 
@@ -392,7 +417,8 @@ begin
     FWait := 1;
     FWin.Play;
   end
-  else if FTimeLeft <= 0 then
+  { time up: it fails unless it would pass, in which case the last wet bits are waited for }
+  else if (FTimeLeft <= 0) and not FLevel.Clean then
   begin
     FTimeLeft := 0;
     Dec(FLives);
@@ -506,9 +532,11 @@ begin
   DrawFence;
   for I := 0 to High(FItems) do
     if FItems[I].Kind = tlNoisemaker then Image('noisemaker').Draw(FItems[I].X - 16, FItems[I].Y - 16 + Bar)
-    else if FItems[I].Kind = tlMilk then Image('milk', 20).Draw(FItems[I].X - 10, FItems[I].Y - 10 + Bar);
-  for I := 0 to High(FLevel.Saucers) do
-    Image('milk', 20).Draw(FLevel.Saucers[I].X - 10, FLevel.Saucers[I].Y - 10 + Bar);
+    else if FItems[I].Kind = tlMilk then Image('milk', 20).Draw(FItems[I].X - 10, FItems[I].Y - 10 + Bar)
+    else if FItems[I].Kind = tlBone then Image('bone', 20).Draw(FItems[I].X - 10, FItems[I].Y - 10 + Bar);
+  for I := 0 to High(FLevel.Baits) do
+    if FLevel.Baits[I].Kind = 'o' then Image('bone', 20).Draw(FLevel.Baits[I].X - 10, FLevel.Baits[I].Y - 10 + Bar)
+    else Image('milk', 20).Draw(FLevel.Baits[I].X - 10, FLevel.Baits[I].Y - 10 + Bar);
   { a brush that is above the painter on screen goes underneath }
   if FDirY > 0 then DrawBrush;
   DrawSigns;
@@ -719,6 +747,7 @@ end;
 
 procedure TPlay.DrawStatus;
 var
+  Left: Single;
   I: Integer;
   C: TColor;
   Phase, Count: string;
@@ -734,7 +763,9 @@ begin
   C := $FFFFFFFF;
   if FLevel.Guarding then C := $FF80D0FF
   else if (FTimeLeft < 8) and (Trunc(FClock * 4) and 1 = 0) then C := $FFF06050;
-  DrawText(ScreenW div 2 - 24, 4, Format('%3d', [Ceil(FTimeLeft)]), C, 2);
+  { past the clock and waiting on the last wet bits, it counts those down }
+  if FLevel.Guarding and (FTimeLeft <= 0) then Left := FLevel.WetFor else Left := FTimeLeft;
+  DrawText(ScreenW div 2 - 24, 4, Format('%3d', [Ceil(Max(0, Left))]), C, 2);
 
   if FLevel.Guarding then
   begin
@@ -754,7 +785,8 @@ begin
   DrawText(544, 12, 'TOOL', $FFA8ACB8);
   FrameRect(592, 3, 34, 34, $FFA8ACB8);
   if FTool = tlNoisemaker then Image('noisemaker').Draw(593, 4)
-  else if FTool = tlMilk then Image('milk', 20).Draw(599, 10);
+  else if FTool = tlMilk then Image('milk', 20).Draw(599, 10)
+  else if FTool = tlBone then Image('bone', 20).Draw(599, 10);
   { greyed while it recharges, clearing from the top }
   if FCooldown > 0 then
     FillRect(593, 36 - Round(32 * FCooldown / FLevel.Recharge), 32, Round(32 * FCooldown / FLevel.Recharge), $C0202030);

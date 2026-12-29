@@ -9,17 +9,18 @@
 #   look = seconds it shows where it is heading before it sets off
 #   trapped = seconds a cat stays put when pushed into a sign
 #   roam = percent of a cat's ideas that take it out on the grass
-#   sniff = pixels from which a cat smells milk      milk = seconds of drinking in a saucer
+#   sniff = pixels from which milk or a bone is smelt      milk = seconds of drinking in a saucer
 #   lazy = percent of their speed the animals have while you paint
 #   signs = wet paint signs       recharge = seconds between uses of a tool
-#   painter, cat, bird = speeds in pixels a second
+#   bone = seconds of chewing in a bone
+#   painter, cat, dog, bird = speeds in pixels a second
 #   brush = width of the brush in pixels
 #   cover = percent of a square of path that must be painted for it to count
 #
 # The map is 40 x 20 squares of 16 pixels.
 #   p  path to paint, one square wide: leave two squares of ground between paths side by side
 #   @  where the painter starts (on a path)
-#   c  ginger cat, g  grey cat, n  noisemaker, m  saucer of milk (tools): on a path or out on the grass        b  bird (anywhere)
+#   c  ginger cat, g  grey cat, d  dog, n  noisemaker, m  saucer of milk, o  bone (tools): on a path or out on the grass        b  bird (anywhere)
 #   x  exit: cats come and go here. One square outside the course, next to a path; the rest of
 #      the course is walled, so keep a path all round the outside.  A cat letter outside the
 #      wall starts out on the grass.

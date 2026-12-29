@@ -10,7 +10,7 @@ uses
   Math, Types, mgGfx, mgSprite, ulevel;
 
 type
-  TTool = (tlNone, tlNoisemaker, tlMilk);
+  TTool = (tlNone, tlNoisemaker, tlMilk, tlBone);
 
   TPest = class(TSprite)
   public
@@ -55,6 +55,13 @@ type
   protected
     function PaintTaste: Single; virtual;     { how often wet paint wins over the painter }
     function Timid: Boolean; virtual;         { backs off from another cat }
+    function Fancy: Char; virtual;            { the bait it cannot resist }
+    function Speed: Single; virtual;          { at its own business, pixels a second }
+    function Stint: Single; virtual;          { seconds on its feet before it sits }
+    function Rest: Single; virtual;           { seconds it then sits }
+    function Look: Single; virtual;           { seconds it shows its hand before setting off }
+    function Devoted: Boolean; virtual;       { flops down beside the painter on reaching him }
+    function Print: Boolean; virtual;         { leave a paw print here }
   private
     procedure Choose;
   public
@@ -76,6 +83,26 @@ type
   public
     class function Letter: Char; override;
     class function Art: string; override;
+  end;
+
+  { The dog.  Adores the painter and will not be shoved: only a bone, or a wet paint sign in
+    its way, keeps it off.  Cats will not stay near it. }
+  TDog = class(TCat)
+  protected
+    function PaintTaste: Single; override;
+    function Fancy: Char; override;
+    function Speed: Single; override;
+    function Stint: Single; override;
+    function Rest: Single; override;
+    function Print: Boolean; override;
+    function Look: Single; override;
+    function Devoted: Boolean; override;
+  public
+    constructor Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer); override;
+    class function Letter: Char; override;
+    class function Art: string; override;
+    class function FrameSize: Integer; override;
+    procedure Shove(DX, DY: Single); override;
   end;
 
   { Flies over everything and drops messes on wet paint.  Only noise moves it. }
@@ -141,7 +168,7 @@ begin
   FStepX := X; FStepY := Y;
   FRest := 2;   { a moment's peace at the start }
   Frame := 2;
-  FStamina := Level.CatWalk;
+  FStamina := Stint;
 end;
 
 class function TCat.Letter: Char;
@@ -162,6 +189,107 @@ end;
 function TCat.Timid: Boolean;
 begin
   Result := False;
+end;
+
+function TCat.Fancy: Char;
+begin
+  Result := 'm';
+end;
+
+function TCat.Speed: Single;
+begin
+  Result := Level.CatSpeed;
+end;
+
+function TCat.Stint: Single;
+begin
+  Result := Level.CatWalk;
+end;
+
+function TCat.Rest: Single;
+begin
+  Result := Level.CatPause;
+end;
+
+function TCat.Look: Single;
+begin
+  Result := Level.CatLook;
+end;
+
+function TCat.Devoted: Boolean;
+begin
+  Result := False;
+end;
+
+function TDog.Look: Single;
+begin
+  Result := 1.2;
+end;
+
+function TDog.Devoted: Boolean;
+begin
+  Result := True;
+end;
+
+function TCat.Print: Boolean;
+begin
+  Result := Level.Paw(X, Y + 4);
+end;
+
+constructor TDog.Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer);
+begin
+  inherited;
+  HalfW := 8; HalfH := 8;
+end;
+
+class function TDog.Letter: Char;
+begin
+  Result := 'd';
+end;
+
+class function TDog.Art: string;
+begin
+  Result := 'dog';
+end;
+
+class function TDog.FrameSize: Integer;
+begin
+  Result := 24;
+end;
+
+function TDog.PaintTaste: Single;
+begin
+  Result := 0.1;
+end;
+
+function TDog.Fancy: Char;
+begin
+  Result := 'o';
+end;
+
+function TDog.Speed: Single;
+begin
+  Result := Level.DogSpeed;
+end;
+
+function TDog.Stint: Single;
+begin
+  Result := 5 * Level.CatWalk;
+end;
+
+function TDog.Rest: Single;
+begin
+  Result := 0.5 * Level.CatPause;
+end;
+
+function TDog.Print: Boolean;
+begin
+  Result := Level.Paw(X, Y + 5, 1.6);
+end;
+
+procedure TDog.Shove(DX, DY: Single);
+begin
+  { it thinks this is a cuddle }
 end;
 
 function TGingerCat.PaintTaste: Single;
@@ -209,9 +337,9 @@ var
   Pick: TPoint;
 begin
   FInterest := 3 + Random * 4;
-  FLook := Level.CatLook;
+  FLook := Look;
   { out through a gate for a stroll on the grass }
-  if (Length(Level.Gates) > 0) and (Random(100) < Level.Roam) then
+  if (Length(Level.Gates) > 0) and not Devoted and (Random(100) < Level.Roam) then
     for I := 1 to 200 do
     begin
       PX := Random(NodesX); PY := Random(NodesY);
@@ -264,6 +392,13 @@ begin
     Fresh := FInterest <= 0;
     if Fresh then NewIdea;
     if not FAfterPaint then Level.NearestOpen(PainterX, PainterY, FGoalX, FGoalY);
+    if Devoted and not FAfterPaint and (Hypot(FGoalX * Grain - X, FGoalY * Grain - Y) <= 14) then
+    begin
+      FLook := 0;
+      FRest := Rest;
+      FInterest := 0;
+      Exit;
+    end;
     if Level.StepToward(FAtX, FAtY, FGoalX, FGoalY, NX, NY) then
     begin
       if Fresh and Level.InYard(FAtX, FAtY) then
@@ -316,12 +451,12 @@ var
   I, GX, GY: Integer;
 begin
   Result := False;
-  I := Level.NearestSaucer(X, Y);
-  if (I >= 0) and Level.NearestOpen(Level.Saucers[I].X, Level.Saucers[I].Y, GX, GY) then
+  I := Level.NearestBait(Fancy, X, Y);
+  if (I >= 0) and Level.NearestOpen(Level.Baits[I].X, Level.Baits[I].Y, GX, GY) then
   begin
-    if Hypot(Level.Saucers[I].X - X, Level.Saucers[I].Y - Y) <= 9 then
+    if Hypot(Level.Baits[I].X - X, Level.Baits[I].Y - Y) <= 9 then
     begin
-      Level.Sip(I, Dt);
+      Level.Consume(I, Dt);
       FLured := True;
       FMoving := False;
       FStill := True;
@@ -367,10 +502,11 @@ begin
   end;
   if not FShoved and Lured(Dt) then Exit;
   { no love lost: the timid one makes off }
-  if Timid and not FShoved and (Flock <> nil) then
+  if not (Self is TDog) and not FShoved and (Flock <> nil) then
     for I := 0 to Flock.Count - 1 do
-      if (Flock[I] is TCat) and (Flock[I] <> Self) and
-        (Hypot(TCat(Flock[I]).X - X, TCat(Flock[I]).Y - Y) < 18) then
+      { any cat gives a dog a wide berth; only the timid one minds another cat }
+      if (Flock[I] is TCat) and (Flock[I] <> Self) and (Timid or (Flock[I] is TDog)) and
+        (Hypot(TCat(Flock[I]).X - X, TCat(Flock[I]).Y - Y) < IfThen(Flock[I] is TDog, 34, 18)) then
         Shove(X - TCat(Flock[I]).X + 0.01, Y - TCat(Flock[I]).Y);
   if FRest > 0 then
   begin
@@ -383,7 +519,7 @@ begin
   begin
     FStill := True;
     { up on its feet for a moment, then pointing the way until it is off }
-    if FLook > Level.CatLook - StandTime then Frame := 0 else Frame := 3;
+    if FLook > Look - StandTime then Frame := 0 else Frame := 3;
     FLook := FLook - Dt;
     { it faces the first way it will have to go sideways, else towards the target }
     Face := FGoalX * Grain - X;
@@ -403,13 +539,13 @@ begin
   begin
     FStill := False;
     FStepX := X; FStepY := Y;
-    Result := Level.Paw(X, Y + 4);
+    Result := Print;
   end;
 
   DX := FTargetX * Grain - X;
   DY := FTargetY * Grain - Y;
   Dist := Hypot(DX, DY);
-  if FShoved then Step := 200 * Dt else Step := Level.CatSpeed * Level.Pace * Dt;
+  if FShoved then Step := 200 * Dt else Step := Speed * Level.Pace * Dt;
   if Dist <= Step then
   begin
     X := FTargetX * Grain;
@@ -425,8 +561,8 @@ begin
     else if FShoved then FRest := 1.5
     else if (FStamina <= 0) and not FLured and not Level.InYard(FAtX, FAtY) then
     begin
-      FRest := Level.CatPause * (0.5 + Random);
-      FStamina := Level.CatWalk * (0.5 + Random);
+      FRest := Rest * (0.5 + Random);
+      FStamina := Stint * (0.5 + Random);
       { a new idea when it gets up, unless it is on its way out }
       if not Level.InYard(FGoalX, FGoalY) then FInterest := 0;
     end;
@@ -447,7 +583,7 @@ begin
   if Hypot(X - FStepX, Y - FStepY) >= 16 then
   begin
     FStepX := X; FStepY := Y;
-    Result := Level.Paw(X, Y + 4) or Result;
+    Result := Print or Result;
   end;
 end;
 
@@ -612,7 +748,7 @@ begin
 end;
 
 const
-  Kinds: array[0..2] of TPestClass = (TCat, TGingerCat, TBird);
+  Kinds: array[0..3] of TPestClass = (TCat, TGingerCat, TDog, TBird);
 
 function PestClass(Letter: Char): TPestClass;
 var

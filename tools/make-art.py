@@ -164,6 +164,67 @@ def milk():
     return a.outline()
 
 
+DOG_N = 24
+COAT, PATCH, MUZZLE, TONGUE = (196, 148, 96), (112, 72, 48), (240, 222, 190), (228, 110, 120)
+
+
+def dog_head(a, x, y):
+    """head with its middle at (x, y), looking right: long nose, one ear hanging"""
+    a.oval(x, y, 4.6, 4.2, COAT)
+    a.oval(x + 3.5, y + 1.6, 3.2, 2.4, MUZZLE)
+    a.rect(int(x) + 5, int(y), 2, 2, INK)
+    a.rect(int(x) + 1, int(y) - 2, 1, 2, INK)
+    a.oval(x - 2.6, y + 1, 2.2, 4.4, PATCH)
+
+
+def dog(step):
+    a = Img(n=DOG_N)
+    a.line(3, 13, 1, 7 + step * 2, COAT, 2)
+    a.oval(10, 15, 7.5, 4.6, COAT)
+    a.oval(8, 13.5, 3.4, 2.8, PATCH)
+    for x, up in ((4, step), (7, 1 - step), (12, step), (15, 1 - step)):
+        a.rect(x, 18, 2, 4 - up, COAT)
+    dog_head(a, 17, 10)
+    a.rect(20, 13 + step, 2, 2, TONGUE)
+    return a.outline()
+
+
+def dog_lie():
+    """flopped down, chin up, very pleased"""
+    a = Img(n=DOG_N)
+    a.line(4, 18, 1, 20, COAT, 2)
+    a.oval(10, 18.5, 8, 3.8, COAT)
+    a.oval(7, 17.5, 3.4, 2.4, PATCH)
+    a.rect(13, 20, 9, 2, COAT); a.rect(20, 20, 2, 2, MUZZLE)
+    dog_head(a, 16, 13)
+    a.rect(19, 16, 2, 3, TONGUE)
+    return a.outline()
+
+
+def dog_bow():
+    """the play bow: rump up, tail high, elbows down"""
+    a = Img(n=DOG_N)
+    a.line(4, 9, 2, 2, COAT, 2); a.rect(2, 2, 2, 2, MUZZLE)
+    a.oval(7, 12, 4.8, 4.8, COAT)
+    a.line(9, 13, 14, 18, COAT, 5)
+    a.oval(6.5, 11, 2.6, 2.4, PATCH)
+    for x in (4, 8):
+        a.rect(x, 15, 2, 7, COAT)
+    a.rect(13, 20, 10, 2, COAT); a.rect(21, 20, 2, 2, MUZZLE)
+    dog_head(a, 16.5, 15.5)
+    return a.outline()
+
+
+def bone():
+    a = Img(n=20)
+    white, shade = (244, 236, 214), (206, 194, 168)
+    a.line(5, 12, 13, 7, white, 3)
+    for x, y in ((4, 11), (6, 15), (14, 6), (16, 9)):
+        a.oval(x, y, 2.4, 2.4, white)
+    a.line(7, 13, 12, 10, shade, 1)
+    return a.outline()
+
+
 def grass(seed):
     """scenery squares are 16 x 16, so that barriers can be fine"""
     r = random.Random(seed)
@@ -327,4 +388,6 @@ save("cat-grey", cat(0, **grey), cat(1, **grey), cat_sit(**grey), cat_point(**gr
 save("bird", bird(0), bird(1))
 save("noisemaker", noisemaker())
 save("milk", milk())
+save("bone", bone())
+save("dog", dog(0), dog(1), dog_lie(), dog_bow())
 save("grass", grass(1))

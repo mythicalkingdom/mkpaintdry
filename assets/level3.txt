@@ -1,0 +1,72 @@
+# One level per file: level1.txt, level2.txt ...  They are played in order.
+#
+#   Each level has two parts: paint every path, then guard it while it dries.
+#   time = seconds allowed to paint
+#   dry = seconds for a coat to dry, from the moment it is laid; guarding lasts until the last is dry
+#   touchup = seconds for paint touched up while guarding to dry
+#   pause = seconds a cat sits when it stops, give or take half
+#   walk = seconds a cat walks before sitting, give or take half
+#   look = seconds it shows where it is heading before it sets off
+#   trapped = seconds a cat stays put when pushed into a sign
+#   roam = percent of a cat's ideas that take it out on the grass
+#   sniff = pixels from which milk or a bone is smelt      milk = seconds of drinking in a saucer
+#   lazy = percent of their speed the animals have while you paint
+#   signs = wet paint signs       recharge = seconds between uses of a tool
+#   bone = seconds of chewing in a bone
+#   painter, cat, dog, bird = speeds in pixels a second
+#   brush = width of the brush in pixels
+#   cover = percent of a square of path that must be painted for it to count
+#
+# The map is 40 x 20 squares of 16 pixels.
+#   p  path to paint, one square wide: leave two squares of ground between paths side by side
+#   @  where the painter starts (on a path)
+#   c  ginger cat, g  grey cat, d  dog, n  noisemaker, m  saucer of milk, o  bone (tools): on a path or out on the grass        b  bird (anywhere)
+#   x  exit: cats come and go here. One square outside the course, next to a path; the rest of
+#      the course is walled, so keep a path all round the outside.  A cat letter outside the
+#      wall starts out on the grass.
+#   .  ground         #  wall   T  bush   R  rock      (scenery)
+#
+# A stretch of path from one junction to the next counts only when all of it is painted and dry.
+# A bend is not a junction.  Loops give ways round the cat; blind ends make traps.
+name Walkies
+time 40
+dry 20
+touchup 6
+lazy 50
+signs 2
+recharge 8
+painter 120
+cat 20
+sniff 220
+milk 8
+bone 8
+dog 45
+walk 1
+pause 4
+look 3
+roam 25
+trapped 5
+bird 55
+cover 75
+brush 18
+map
+........................................
+........................................
+....................T...................
+...............................T........
+........TT............x.................
+.........c..pppppppppppppppp............
+............p....p.........p.....d......
+............p....p.........p............
+............p....pppppp....p............
+...........xp....p....p....p............
+............p....p....p....px...........
+............pppppp....pppppp............
+......o.....p.........p....p............
+.......R....p.........p....p............
+............@ppppppppppppppp.....m......
+................x................T......
+........................................
+..............T...............R.........
+........................................
+........................................

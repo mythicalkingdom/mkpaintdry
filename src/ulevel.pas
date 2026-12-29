@@ -88,14 +88,15 @@ type
     Guarding: Boolean;        { the second part: all painted, now keeping it until it is dry }
     Roam: Integer;            { percent of a cat's ideas that take it out on the grass }
     Signs: array of record X, Y: Integer; MX, MY: Integer; end;   { walking point; pixel to take it from }
-    Sniff: Integer;           { pixels from which a cat smells milk }
-    MilkTime: Single;         { seconds of drinking in a saucer }
-    { saucers set down; HX, HY: where its tool came from, and returns to when empty }
-    Saucers: array of record X, Y: Single; Milk: Single; HX, HY: Single; end;
+    Sniff: Integer;           { pixels from which an animal smells what it likes }
+    MilkTime, BoneTime: Single;   { seconds a saucer, a bone, lasts }
+    { baits set down: Kind 'm' milk or 'o' bone; Left: seconds of it left; HX, HY: where the
+      painter got it, and where it returns to when finished }
+    Baits: array of record Kind: Char; X, Y, Left, HX, HY: Single; end;
     { the course: the squares its paths span, and the gates in the fence one square outside }
     CourseL, CourseT, CourseR, CourseB: Integer;
     Gates: array of record C, R: Integer; end;
-    PainterSpeed, CatSpeed, BirdSpeed: Single;   { pixels a second }
+    PainterSpeed, CatSpeed, BirdSpeed, DogSpeed: Single;   { pixels a second }
     BrushWide: Integer;       { across the round brush head, pixels }
     Cover: Integer;           { percent of a square that must be painted for it to count }
     Ground: array[0..Rows - 1] of string;   { '.' and scenery }
@@ -130,11 +131,11 @@ type
     function Route(X, Y, GoalX, GoalY: Integer): TWay;
 
     { wet paint signs: the painter passes them, animals on foot do not }
-    procedure PutSaucer(PX, PY, HX, HY: Single);
-    function NearestSaucer(PX, PY: Single): Integer;          { within sniffing, -1 none }
-    function TakeSaucer(PX, PY: Single; out HX, HY: Single): Boolean;   { picked up again }
-    procedure Sip(I: Integer; Dt: Single);
-    function TakeEmpty(I: Integer; out HX, HY: Single): Boolean;
+    procedure PutBait(Kind: Char; PX, PY, HX, HY: Single);
+    function NearestBait(Kind: Char; PX, PY: Single): Integer;    { within sniffing, -1 none }
+    function TakeBait(PX, PY: Single; out Kind: Char; out HX, HY: Single): Boolean;   { picked up again }
+    procedure Consume(I: Integer; Dt: Single);
+    function TakeEmpty(I: Integer; out Kind: Char; out HX, HY: Single): Boolean;
     procedure PlaceSign(X, Y: Integer);
     procedure SetSign(PX, PY: Single);              { by the painter: across a gate if at one }
     function TakeSign(PX, PY: Single): Boolean;     { the one within reach of a pixel, if any }
@@ -157,7 +158,7 @@ type
     { the brush dragged after a painter now at pixel (PX, PY); patches filled }
     function Drag(PX, PY: Single): Integer;
     { pixels: marks left on wet paint; True if any showed }
-    function Paw(PX, PY: Single): Boolean;
+    function Paw(PX, PY: Single; Size: Single = 1): Boolean;
     function Mess(PX, PY: Single): Boolean;
 
     { squares of path: one counts when Cover percent of it is painted and nothing has spoiled it }
@@ -170,6 +171,7 @@ type
     function PartsPainted: Integer;
     function PartsDry: Integer;
     function PartOf(C, R: Integer): Integer;
+    function Clean: Boolean;    { every stretch would pass, though some paint may still be wet }
     function Done: Boolean;                          { every part is painted and dry }
     procedure Dry(Dt: Single);
     function Total: Integer;                         { patches }
@@ -214,6 +216,8 @@ begin
     Roam := 25;
     Sniff := 220;
     MilkTime := 8;
+    BoneTime := 8;
+    DogSpeed := 45;
     CatWalk := 1;
     CatPause := 4;
     CatLook := 3;
@@ -250,6 +254,8 @@ begin
         else if Key = 'roam' then Roam := StrToInt(Value)
         else if Key = 'sniff' then Sniff := StrToInt(Value)
         else if Key = 'milk' then MilkTime := StrToInt(Value)
+        else if Key = 'bone' then BoneTime := StrToInt(Value)
+        else if Key = 'dog' then DogSpeed := StrToInt(Value)
         else if Key = 'trapped' then TrapTime := StrToInt(Value)
         else if Key = 'painter' then PainterSpeed := StrToInt(Value)
         else if Key = 'cat' then CatSpeed := StrToInt(Value)
@@ -304,7 +310,7 @@ begin
       end;
   for I := 0 to High(Spawns) do
     with Spawns[I] do
-      if (Kind in ['c', 'g', 'n', 'm']) and (C >= CourseL) and (C <= CourseR) and (R >= CourseT) and
+      if (Kind in ['c', 'g', 'd', 'n', 'm', 'o']) and (C >= CourseL) and (C <= CourseR) and (R >= CourseT) and
         (R <= CourseB) then FLane[C, R] := True;
   for C := 0 to Cols - 1 do
     for R := 0 to Rows - 1 do
@@ -728,28 +734,29 @@ begin
   Close(X, Y, 1);
 end;
 
-procedure TLevel.PutSaucer(PX, PY, HX, HY: Single);
+procedure TLevel.PutBait(Kind: Char; PX, PY, HX, HY: Single);
 var
   N: Integer;
 begin
-  N := Length(Saucers);
-  SetLength(Saucers, N + 1);
-  Saucers[N].X := PX; Saucers[N].Y := PY;
-  Saucers[N].HX := HX; Saucers[N].HY := HY;
-  Saucers[N].Milk := MilkTime;
+  N := Length(Baits);
+  SetLength(Baits, N + 1);
+  Baits[N].Kind := Kind;
+  Baits[N].X := PX; Baits[N].Y := PY;
+  Baits[N].HX := HX; Baits[N].HY := HY;
+  if Kind = 'o' then Baits[N].Left := BoneTime else Baits[N].Left := MilkTime;
 end;
 
-function TLevel.NearestSaucer(PX, PY: Single): Integer;
+function TLevel.NearestBait(Kind: Char; PX, PY: Single): Integer;
 var
   I: Integer;
   D, Best: Single;
 begin
   Result := -1;
   Best := Sniff;
-  for I := 0 to High(Saucers) do
+  for I := 0 to High(Baits) do
   begin
-    D := Hypot(Saucers[I].X - PX, Saucers[I].Y - PY);
-    if (Saucers[I].Milk > 0) and (D <= Best) then
+    D := Hypot(Baits[I].X - PX, Baits[I].Y - PY);
+    if (Baits[I].Kind = Kind) and (Baits[I].Left > 0) and (D <= Best) then
     begin
       Best := D;
       Result := I;
@@ -757,37 +764,39 @@ begin
   end;
 end;
 
-function TLevel.TakeSaucer(PX, PY: Single; out HX, HY: Single): Boolean;
+function TLevel.TakeBait(PX, PY: Single; out Kind: Char; out HX, HY: Single): Boolean;
 var
   I, J: Integer;
 begin
-  HX := 0; HY := 0;
-  for I := 0 to High(Saucers) do
-    if (Saucers[I].Milk > 0) and (Hypot(Saucers[I].X - PX, Saucers[I].Y - PY) <= 10) then
+  Kind := #0; HX := 0; HY := 0;
+  for I := 0 to High(Baits) do
+    if (Baits[I].Left > 0) and (Hypot(Baits[I].X - PX, Baits[I].Y - PY) <= 10) then
     begin
-      HX := Saucers[I].HX; HY := Saucers[I].HY;
-      for J := I to High(Saucers) - 1 do Saucers[J] := Saucers[J + 1];
-      SetLength(Saucers, Length(Saucers) - 1);
+      Kind := Baits[I].Kind;
+      HX := Baits[I].HX; HY := Baits[I].HY;
+      for J := I to High(Baits) - 1 do Baits[J] := Baits[J + 1];
+      SetLength(Baits, Length(Baits) - 1);
       Exit(True);
     end;
   Result := False;
 end;
 
-function TLevel.TakeEmpty(I: Integer; out HX, HY: Single): Boolean;
+function TLevel.TakeEmpty(I: Integer; out Kind: Char; out HX, HY: Single): Boolean;
 var
   J: Integer;
 begin
-  HX := 0; HY := 0;
-  Result := (I >= 0) and (I <= High(Saucers)) and (Saucers[I].Milk <= 0);
+  Kind := #0; HX := 0; HY := 0;
+  Result := (I >= 0) and (I <= High(Baits)) and (Baits[I].Left <= 0);
   if not Result then Exit;
-  HX := Saucers[I].HX; HY := Saucers[I].HY;
-  for J := I to High(Saucers) - 1 do Saucers[J] := Saucers[J + 1];
-  SetLength(Saucers, Length(Saucers) - 1);
+  Kind := Baits[I].Kind;
+  HX := Baits[I].HX; HY := Baits[I].HY;
+  for J := I to High(Baits) - 1 do Baits[J] := Baits[J + 1];
+  SetLength(Baits, Length(Baits) - 1);
 end;
 
-procedure TLevel.Sip(I: Integer; Dt: Single);
+procedure TLevel.Consume(I: Integer; Dt: Single);
 begin
-  if (I >= 0) and (I <= High(Saucers)) then Saucers[I].Milk := Saucers[I].Milk - Dt;
+  if (I >= 0) and (I <= High(Baits)) then Baits[I].Left := Baits[I].Left - Dt;
 end;
 
 { standing at a gate's mouth the sign goes across the gate, leaving the path clear }
@@ -1056,16 +1065,17 @@ begin
     end;
 end;
 
-function TLevel.Paw(PX, PY: Single): Boolean;
+function TLevel.Paw(PX, PY: Single; Size: Single): Boolean;
 const
   ToeX: array[0..2] of Single = (-3, 0, 3);
   ToeY: array[0..2] of Single = (-5, -7, -5);
 var
   I: Integer;
 begin
-  Result := Oval(Self, PX, PY - 2, 1, 0, 2.5, 2, ptPaws);
+  Result := Oval(Self, PX, PY - 2, 1, 0, 2.5 * Size, 2 * Size, ptPaws);
   for I := 0 to 2 do
-    if Oval(Self, PX + ToeX[I], PY + ToeY[I], 1, 0, 1.4, 1.4, ptPaws) then Result := True;
+    if Oval(Self, PX + ToeX[I] * Size, PY - 2 + (ToeY[I] + 2) * Size, 1, 0, 1.4 * Size, 1.4 * Size, ptPaws) then
+      Result := True;
 end;
 
 function TLevel.Mess(PX, PY: Single): Boolean;
@@ -1162,6 +1172,12 @@ begin
 end;
 
 function TLevel.Done: Boolean;
+begin
+  { a square counts with most of it dry, but the job is not over while any of it is wet }
+  Result := Clean and (WetFor <= 0);
+end;
+
+function TLevel.Clean: Boolean;
 begin
   Result := Guarding and (PartsDry = Parts);
 end;
