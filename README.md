@@ -21,8 +21,8 @@ be clean at the end.
   is painted, with no paw prints or mess on it.
 - A coat goes purple, blue, teal, then yellow when dry. Animals cannot harm dry paint.
   Touched-up paint needs a little time to dry, so damage near the end is costly.
-- A cat sits down often. Before it takes off it stands, then points like a gun dog, while the `!`,
-  a dotted route and a target show where it is bound. The grey one mostly follows
+- A cat sits down often. Before it takes off it stands, then points like a gun dog, while the `!`
+  and a target show where it is bound. The grey one mostly follows
   you; the ginger one goes for wet paint and keeps away from the grey. Walk into either and it runs
   back to a junction.
 - **Wet paint signs** (X, gamepad B, or upper right of the screen) stop cats. Press where you stand to

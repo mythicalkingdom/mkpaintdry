@@ -6,7 +6,7 @@ unit uplay;
 interface
 
 uses
-  Classes, SysUtils, Math, Types, SDL3, mgApp, mgGfx, mgInput, mgSprite, mgSound, mgTiles, mgStore,
+  Classes, SysUtils, Math, SDL3, mgApp, mgGfx, mgInput, mgSprite, mgSound, mgTiles, mgStore,
   ulevel, upests, ushapes;
 
 const
@@ -469,21 +469,13 @@ begin
   end;
 end;
 
-{ what a cat has in mind, plain to see: a shout over its head, the way it will go dotted out in
-  its own colour, and a target where it is bound }
+{ what a cat has in mind, plain to see: a shout over its head and, in its own colour, a target
+  where it is bound }
 procedure TPlay.DrawIntentions;
 var
-  I, K, N: Integer;
+  I, K: Integer;
   X, Y, CX, CY, R: Single;
   Cat: TCat;
-  Way: TWay;
-
-  procedure Spot(AX, AY, Size: Single; C: TColor);
-  begin
-    FillRect(AX - Size / 2 - 1, AY - Size / 2 - 1, Size + 2, Size + 2, $FF202030);
-    FillRect(AX - Size / 2, AY - Size / 2, Size, Size, C);
-  end;
-
 begin
   for I := 0 to FSprites.Count - 1 do
     if FSprites[I] is TCat then
@@ -495,16 +487,6 @@ begin
           DrawText(Cat.X - 3 + 11 * Cos(FClock * 6 + K * 2.1), Cat.Y + Bar - 26 + 4 * Sin(FClock * 6 + K * 2.1),
             '*', $FFFFF0A0);
       if not Cat.Looking(X, Y) then Continue;
-
-      { dots that march from the cat towards where it is going }
-      Way := Cat.Plan;
-      N := Trunc(FClock * 8) mod 3;
-      K := 3 + N;
-      while K < Length(Way) do
-      begin
-        Spot(Way[K].X * Grain, Way[K].Y * Grain + Bar, 3, Cat.Colour);
-        Inc(K, 3);
-      end;
 
       { the target: a square that breathes, crossed through the middle }
       R := 9 + 2 * Sin(FClock * 9);

@@ -33,7 +33,7 @@ painter 120
 cat 28
 walk 2
 pause 2
-look 2
+look 3
 trapped 5
 bird 55
 cover 75

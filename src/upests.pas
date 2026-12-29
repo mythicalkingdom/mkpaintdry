@@ -62,7 +62,6 @@ type
     { sizing up its next move: true while it does, with the pixel it has in mind }
     function Looking(out AtX, AtY: Single): Boolean;
     function Trapped: Boolean;
-    function Plan: TWay;              { the way it has in mind, in walking points }
     function Colour: LongWord; virtual;
   end;
 
@@ -279,11 +278,6 @@ begin
   FLook := 0;
   FRest := 0;
   FInterest := 0;
-end;
-
-function TCat.Plan: TWay;
-begin
-  Result := FRoute;
 end;
 
 function TCat.Colour: LongWord;

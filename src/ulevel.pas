@@ -183,7 +183,7 @@ begin
     Recharge := 8;
     CatWalk := 2;
     CatPause := 2;
-    CatLook := 2;
+    CatLook := 3;
     TrapTime := 5;
     PainterSpeed := 120;
     CatSpeed := 40;
