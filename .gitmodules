@@ -1,0 +1,3 @@
+[submodule "mkgame"]
+	path = mkgame
+	url = https://github.com/mythicalkingdom/mkgame

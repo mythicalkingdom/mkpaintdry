@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Draw the placeholder art as 24 bit BMP files in assets/ (magenta is clear).  32 x 32 per frame
+(128 x 128 for the title's painter).
+Edit the pictures in any paint program instead if you like; running this again replaces them."""
+import math, os, random, struct
+
+N = 32
+KEY = (255, 0, 255)
+INK = (30, 24, 34)
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
+
+
+class Img:
+    def __init__(self, fill=None, n=N):
+        self.n = n
+        self.p = [[fill] * n for _ in range(n)]
+
+    def dot(self, x, y, c):
+        if 0 <= x < self.n and 0 <= y < self.n:
+            self.p[y][x] = c
+
+    def rect(self, x, y, w, h, c):
+        for j in range(y, y + h):
+            for i in range(x, x + w):
+                self.dot(i, j, c)
+
+    def oval(self, cx, cy, rx, ry, c):
+        for j in range(self.n):
+            for i in range(self.n):
+                if ((i + .5 - cx) / rx) ** 2 + ((j + .5 - cy) / ry) ** 2 <= 1:
+                    self.p[j][i] = c
+
+    def line(self, x0, y0, x1, y1, c, w=1):
+        steps = max(abs(x1 - x0), abs(y1 - y0), 1)
+        for s in range(steps + 1):
+            self.rect(round(x0 + (x1 - x0) * s / steps), round(y0 + (y1 - y0) * s / steps), w, w, c)
+
+    def outline(self):
+        edge = [(x, y) for y in range(N) for x in range(N) if self.p[y][x] is None and any(
+            0 <= x + a < N and 0 <= y + b < N and self.p[y + b][x + a] not in (None, INK)
+            for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)))]
+        for x, y in edge:
+            self.p[y][x] = INK
+        return self
+
+
+def save(name, *frames):
+    n = frames[0].n
+    w = n * len(frames)
+    pad = b"\0" * (-w * 3 % 4)
+    rows = b""
+    for y in range(n - 1, -1, -1):
+        for f in frames:
+            for c in f.p[y]:
+                r, g, b = c or KEY
+                rows += bytes((b, g, r))
+        rows += pad
+    head = struct.pack("<2sIHHIIiiHHIIiiII", b"BM", 54 + len(rows), 0, 0, 54, 40, w, n, 1, 24, 0,
+                       len(rows), 2835, 2835, 0, 0)
+    open(os.path.join(OUT, name + ".bmp"), "wb").write(head + rows)
+
+
+def painter(step):
+    a = Img()
+    skin, cap, shirt, legs, shoe = (240, 192, 160), (232, 232, 224), (70, 120, 200), (210, 210, 200), (80, 60, 50)
+    a.rect(11 - step, 24, 4, 5, legs); a.rect(17 + step, 24, 4, 5, legs)
+    a.rect(10 - step, 28, 5, 3, shoe); a.rect(17 + step, 28, 5, 3, shoe)
+    a.oval(16, 20, 7.5, 6.5, shirt); a.rect(12, 20, 8, 6, (235, 235, 228))     # overalls
+    a.rect(7, 17, 3, 7, skin); a.rect(22, 17, 3, 6, skin)
+    a.oval(16, 10, 6.5, 6.5, skin)
+    a.oval(16, 6, 7, 4, cap); a.rect(9, 7, 16, 2, cap)
+    a.rect(13, 10, 2, 2, INK); a.rect(18, 10, 2, 2, INK); a.rect(13, 14, 6, 1, (170, 90, 80))
+    return a.outline()
+
+
+def cat(step):
+    a = Img()
+    fur, dark, pale = (232, 150, 60), (180, 100, 40), (250, 225, 190)
+    a.line(5, 18, 3, 8 + step * 3, fur, 3)
+    a.oval(14, 20, 10, 6.5, fur)
+    for x in (9, 13, 17):
+        a.rect(x, 14, 2, 5, dark)
+    for x, up in ((7, step), (12, 1 - step), (18, step), (21, 1 - step)):
+        a.rect(x, 24, 3, 5 - up * 2, fur)
+    a.oval(23, 14, 6.5, 6, fur)
+    for x in (18, 25):
+        a.rect(x, 7, 4, 3, fur); a.rect(x + 1, 5, 2, 2, fur)
+    a.oval(24, 17, 4, 2.5, pale)
+    a.rect(21, 12, 2, 3, (60, 140, 60)); a.rect(26, 12, 2, 3, (60, 140, 60)); a.rect(24, 16, 2, 1, (200, 90, 90))
+    return a.outline()
+
+
+def bird(step):
+    a = Img()
+    body, wing, beak = (90, 100, 130), (60, 68, 96), (240, 180, 50)
+    a.oval(16, 17, 7, 5.5, body)
+    a.line(9, 17, 3, 20, wing, 3)
+    a.oval(23, 13, 4.5, 4.5, body)
+    a.rect(27, 13, 4, 2, beak); a.rect(27, 15, 2, 1, beak)
+    a.rect(23, 11, 2, 2, (255, 255, 255)); a.dot(24, 12, INK)
+    if step:
+        a.oval(13, 22, 5, 7, wing)
+    else:
+        a.oval(13, 10, 5, 8, wing)
+    return a.outline()
+
+
+def noisemaker():
+    a = Img()
+    a.line(16, 20, 12, 29, (150, 100, 60), 3)
+    a.oval(18, 13, 9, 9, (220, 70, 70))
+    a.oval(18, 13, 4, 4, (250, 210, 80))
+    for x, y in ((4, 6), (4, 14), (29, 4)):
+        a.line(x, y, x + 2, y + 2, (250, 250, 250))
+    return a.outline()
+
+
+def grass(seed):
+    """scenery squares are 16 x 16, so that barriers can be fine"""
+    r = random.Random(seed)
+    a = Img((86, 148, 76), 16)
+    for _ in range(11):
+        x, y = r.randrange(16), r.randrange(14)
+        a.rect(x, y, 1, 2, r.choice(((72, 132, 66), (104, 168, 88))))
+    return a
+
+
+# ---- the title screen's painter: four times the detail, with smooth edges --------------
+TITLE_N, TITLE_SS = 128, 4                 # pixels a side; samples each way in a pixel
+TITLE_BG = (32, 32, 48)                    # what the title screen clears to, for the soft edges
+
+
+def ell(cx, cy, rx, ry):
+    return (cx - rx, cy - ry, cx + rx, cy + ry,
+            lambda x, y, g: ((x - cx) / (rx + g)) ** 2 + ((y - cy) / (ry + g)) ** 2 <= 1)
+
+
+def box(x0, y0, x1, y1, r):                # rounded rectangle
+    def inside(x, y, g):
+        dx = max(x0 + r - x, 0, x - (x1 - r))
+        dy = max(y0 + r - y, 0, y - (y1 - r))
+        return dx * dx + dy * dy <= (r + g) ** 2
+    return (x0, y0, x1, y1, inside)
+
+
+def cap(x0, y0, x1, y1, r):                # thick line with round ends
+    vx, vy = x1 - x0, y1 - y0
+    def inside(x, y, g):
+        t = max(0, min(1, ((x - x0) * vx + (y - y0) * vy) / (vx * vx + vy * vy or 1)))
+        return math.hypot(x - x0 - t * vx, y - y0 - t * vy) <= r + g
+    return (min(x0, x1) - r, min(y0, y1) - r, max(x0, x1) + r, max(y0, y1) + r, inside)
+
+
+class Fine:
+    def __init__(self):
+        self.n = TITLE_N * TITLE_SS
+        self.p = [[None] * self.n for _ in range(self.n)]
+
+    def fill(self, shape, c, grow=0):
+        x0, y0, x1, y1, inside = shape
+        k = TITLE_SS
+        for j in range(max(0, int((y0 - grow) * k)), min(self.n, int((y1 + grow) * k) + 1)):
+            for i in range(max(0, int((x0 - grow) * k)), min(self.n, int((x1 + grow) * k) + 1)):
+                if inside((i + .5) / k, (j + .5) / k, grow):
+                    self.p[j][i] = c
+
+    def part(self, c, *shapes):
+        """shapes of one colour with one outline round the lot"""
+        for s in shapes:
+            self.fill(s, INK, 1.8)
+        for s in shapes:
+            self.fill(s, c)
+
+    def shrink(self):
+        a = Img(n=TITLE_N)
+        k = TITLE_SS
+        for y in range(TITLE_N):
+            for x in range(TITLE_N):
+                got = [self.p[y * k + j][x * k + i] for j in range(k) for i in range(k)]
+                if any(got):
+                    a.p[y][x] = tuple(sum((c or TITLE_BG)[n] for c in got) // len(got) for n in range(3))
+        return a
+
+
+def title_painter(step):
+    f = Fine()
+    skin, blush, cap_, shade = (240, 192, 160), (228, 150, 130), (238, 238, 230), (200, 200, 196)
+    shirt, bib, fold = (70, 120, 200), (236, 236, 228), (196, 196, 188)
+    shoe, wood, metal = (92, 66, 52), (176, 122, 72), (192, 194, 206)
+    paint, gleam = (116, 56, 168), (168, 120, 214)
+    b = step * 2                                   # the body bobs; the feet stay put
+    f.part(bib, box(43, 92, 59, 118, 6), box(69, 92, 85, 118, 6))
+    f.part(shoe, box(36, 111, 60, 123, 6), box(68, 111, 92, 123, 6))
+    f.part(shirt, ell(64, 80 + b, 28, 25))
+    f.part(bib, box(49, 77 + b, 79, 104 + b, 6))
+    f.fill(cap(53, 64 + b, 53, 81 + b, 3), bib); f.fill(cap(75, 64 + b, 75, 81 + b, 3), bib)
+    f.fill(ell(53, 81 + b, 2.5, 2.5), (232, 180, 60)); f.fill(ell(75, 81 + b, 2.5, 2.5), (232, 180, 60))
+    f.fill(box(55, 89 + b, 73, 99 + b, 3), fold); f.fill(box(56.5, 90.5 + b, 71.5, 97.5 + b, 2), bib)
+    f.fill(ell(59, 101 + b, 3, 2), paint)          # a painter's overalls are never clean
+    # his free arm
+    f.part(shirt, cap(42, 70 + b, 33, 80 + b, 8))
+    f.part(skin, cap(32, 83 + b, 30, 93 + b, 5), ell(30, 96 + b, 6, 6))
+    # head
+    f.part(skin, ell(39, 42 + b, 5, 6), ell(89, 42 + b, 5, 6))
+    f.part(skin, ell(64, 41 + b, 25, 24))
+    f.part(cap_, ell(64, 23 + b, 27, 17), box(36, 24 + b, 92, 32 + b, 4))
+    f.fill(box(39, 29 + b, 89, 31 + b, 1), shade)
+    f.fill(ell(72, 17 + b, 4, 3), paint)
+    for x in (54, 74):
+        f.fill(ell(x, 42 + b, 3.4, 4.4), INK); f.fill(ell(x + 1.2, 40.4 + b, 1.2, 1.4), (255, 255, 255))
+        f.fill(cap(x - 4, 34.5 + b, x + 4, 34 + b, 1.2), (130, 84, 60))
+    f.fill(ell(47, 51 + b, 4.5, 3), blush); f.fill(ell(81, 51 + b, 4.5, 3), blush)
+    f.fill(ell(64, 49 + b, 4, 3.2), (224, 164, 136))
+    half = ell(64, 55 + b, 9, 6)
+    f.fill(half[:4] + (lambda x, y, g: y >= 55 + b and half[4](x, y, g),), (150, 70, 66))
+    # brush arm, and the brush held up
+    f.part(wood, cap(98, 82 + b, 108, 44 + b, 3.5))
+    f.part(metal, box(99, 32 + b, 119, 45 + b, 3))
+    f.part(paint, box(99, 13 + b, 119, 31 + b, 6), cap(103, 30 + b, 103, 37 + b, 2.5))
+    f.fill(cap(105, 18 + b, 105, 26 + b, 1.8), gleam)
+    f.part(shirt, cap(86, 70 + b, 96, 79 + b, 8))
+    f.part(skin, ell(100, 76 + b, 7.5, 7))
+    return f.shrink()
+
+
+def tri(a, b, c):                           # a triangle, corners clockwise on the screen
+    def inside(x, y, g):
+        return all(((q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])) /
+                   math.hypot(q[0] - p[0], q[1] - p[1]) >= -g for p, q in ((a, b), (b, c), (c, a)))
+    xs, ys = (a[0], b[0], c[0]), (a[1], b[1], c[1])
+    return (min(xs), min(ys), max(xs), max(ys), inside)
+
+
+def title_cat(step):
+    """sitting, all smiles: butter would not melt"""
+    f = Fine()
+    fur, dark, pale, pink = (232, 150, 60), (184, 104, 42), (252, 232, 200), (232, 132, 136)
+    # the tail swishes
+    tip = (112 - step * 8, 62 - step * 2)
+    f.part(fur, cap(86, 108, 108, 100, 7), cap(108, 100, 116, 82, 7), cap(116, 82, tip[0], tip[1], 6.5))
+    f.fill(ell(tip[0], tip[1], 5.5, 5.5), pale)
+    f.part(fur, ell(64, 94, 29, 28), ell(44, 106, 14, 16), ell(84, 106, 14, 16))
+    f.fill(ell(64, 92, 16, 22), pale)
+    for x in (55, 73):                      # front legs and paws
+        f.part(fur, box(x - 7, 90, x + 7, 119, 7))
+        f.part(pale, ell(x, 117, 9, 6))
+        f.fill(cap(x - 3, 116, x - 3, 120, .7), dark); f.fill(cap(x + 3, 116, x + 3, 120, .7), dark)
+    f.part(fur, ell(64, 48, 33, 28), tri((34, 38), (33, 8), (58, 22)), tri((70, 22), (95, 8), (94, 38)))
+    f.fill(tri((39, 30), (38, 16), (51, 23)), pink); f.fill(tri((77, 23), (90, 16), (89, 30)), pink)
+    for x0, y0, x1, y1 in ((64, 22, 64, 32), (54, 23, 56, 31), (74, 23, 72, 31),
+                           (33, 47, 42, 49), (34, 56, 42, 56), (95, 47, 86, 49), (94, 56, 86, 56)):
+        f.fill(cap(x0, y0, x1, y1, 2), dark)
+    f.fill(ell(56, 61, 11, 9), pale); f.fill(ell(72, 61, 11, 9), pale)
+    for x in (49, 79):                      # eyes shut in contentment
+        f.fill(cap(x - 7, 48, x, 42, 2), INK); f.fill(cap(x, 42, x + 7, 48, 2), INK)
+    f.fill(ell(43, 58, 5, 3), (240, 140, 100)); f.fill(ell(85, 58, 5, 3), (240, 140, 100))
+    f.fill(tri((59, 54), (69, 54), (64, 60)), pink)
+    mouth = ell(64, 65, 7, 7)
+    f.fill(mouth[:4] + (lambda x, y, g: y >= 65 and mouth[4](x, y, g),), (130, 50, 60))
+    f.fill(ell(64, 69.5, 4, 2.5), pink)
+    for a, b in (((64, 60), (64, 64)), ((64, 64), (57, 65)), ((64, 64), (71, 65))):
+        f.fill(cap(a[0], a[1], b[0], b[1], 1), INK)
+    for x0, y0, x1, y1 in ((47, 61, 22, 57), (47, 65, 23, 68), (81, 61, 106, 57), (81, 65, 105, 68)):
+        f.fill(cap(x0, y0, x1, y1, .7), (255, 250, 236))
+    return f.shrink()
+
+
+os.makedirs(OUT, exist_ok=True)
+save("painter", painter(0), painter(1))
+save("title-painter", title_painter(0), title_painter(1))
+save("title-cat", title_cat(0), title_cat(1))
+save("cat", cat(0), cat(1))
+save("bird", bird(0), bird(1))
+save("noisemaker", noisemaker())
+save("grass", grass(1))
