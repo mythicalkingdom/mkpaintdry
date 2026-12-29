@@ -20,6 +20,7 @@
 # The map is 40 x 20 squares of 16 pixels.
 #   p  path to paint, one square wide: leave two squares of ground between paths side by side
 #   @  where the painter starts (on a path)
+#   a  goat, k  duck (and her ducklings), y  monkey, h  hedgehog, z  gnome, e  mole (anywhere)
 #   c  ginger cat, g  grey cat, d  dog, n  noisemaker, m  saucer of milk, o  bone (tools): on a path or out on the grass        b  bird (anywhere)
 #   x  exit: cats come and go here. One square outside the course, next to a path; the rest of
 #      the course is walled, so keep a path all round the outside.  A cat letter outside the

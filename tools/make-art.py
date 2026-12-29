@@ -225,6 +225,131 @@ def bone():
     return a.outline()
 
 
+def goat(step, pose=None):
+    a = Img(n=20)
+    coat, shade, horn, hoof = (232, 228, 214), (188, 182, 166), (150, 120, 80), (70, 60, 60)
+    a.oval(8.5, 11, 6, 3.8, coat)
+    a.rect(2, 7, 2, 3, coat)
+    for x, up in ((3, step), (6, 1 - step), (10, step), (12, 1 - step)):
+        a.rect(x, 14, 2, 5 - up, shade)
+        a.rect(x, 18 - up, 2, 1, hoof)
+    hx, hy = (15.5, 14) if pose == "chew" else (15, 7)
+    a.line(12, 10, int(hx) - 1, int(hy), coat, 3)
+    a.oval(hx, hy, 3.6, 3.2, coat)
+    a.oval(hx + 2.5, hy + 1.5, 2, 1.6, shade)
+    a.dot(int(hx) + 1, int(hy) - 1, INK)
+    a.line(int(hx) - 1, int(hy) - 3, int(hx) - 4, int(hy) - 6, horn, 2)
+    a.rect(int(hx) + 2, int(hy) + 3, 1, 3 if pose != "chew" else 1, shade)     # beard
+    return a.outline()
+
+
+def duck(step, pose=None):
+    a = Img(n=20)
+    body, wing, bill = (250, 246, 232), (206, 196, 170), (240, 160, 40)
+    a.oval(8.5, 12.5, 7, 4.4, body)
+    a.oval(7.5, 12, 4, 2.4, wing)
+    a.rect(1, 8, 3, 3, body)
+    hy = 9 if pose == "rest" else 6
+    a.rect(12, hy, 3, 12 - hy, body)
+    a.oval(14, hy, 3.4, 3.2, body)
+    a.rect(16, hy, 4, 2, bill)
+    a.dot(14, hy - 1, INK)
+    if pose != "rest":
+        for x, up in ((6, step), (10, 1 - step)):
+            a.rect(x, 16, 1, 3 - up, bill)
+            a.rect(x, 18 - up, 3, 1, bill)
+    return a.outline()
+
+
+def duckling(step):
+    a = Img(n=12)
+    down, bill = (250, 214, 70), (236, 140, 40)
+    a.oval(5, 7.5, 3.6, 2.8, down)
+    a.oval(8, 4.5, 2.6, 2.6, down)
+    a.rect(10, 5, 2, 1, bill)
+    a.dot(8, 4, INK)
+    a.rect(4 + step, 10, 2, 1, bill)
+    return a.outline()
+
+
+def hedgehog(step, pose=None):
+    a = Img(n=20)
+    spine, tip, face = (112, 86, 66), (196, 170, 136), (226, 196, 160)
+    if pose == "ball":
+        a.oval(10, 12, 7, 6.5, spine)
+        for x, y in ((6, 9), (10, 7), (14, 9), (5, 13), (9, 11), (13, 13), (8, 16), (12, 16), (15, 12)):
+            a.rect(x, y, 1, 2, tip)
+        return a.outline()
+    up = 3 if pose == "sniff" else 0
+    a.oval(8.5, 12.5, 7, 4.8, spine)
+    for x, y in ((3, 11), (6, 9), (9, 8), (12, 10), (5, 13), (8, 12), (11, 13)):
+        a.rect(x, y, 1, 2, tip)
+    a.oval(15, 14 - up, 3, 2.6, face)
+    a.rect(17, 14 - up, 2, 1, face)
+    a.rect(18, 13 - up, 2, 2, INK)
+    a.dot(15, 13 - up, INK)
+    for x, lift in ((5, step), (9, 1 - step), (12, step)):
+        a.rect(x, 17, 2, 2 - lift, face)
+    return a.outline()
+
+
+def gnome(step, still=False):
+    a = Img(n=20)
+    hat, coat, skin, beard, boot = (208, 60, 56), (70, 110, 180), (240, 192, 160), (244, 244, 238), (90, 64, 48)
+    for i in range(7):
+        a.rect(10 - i // 2 - 1, 1 + i, i + 2, 1, hat)
+    a.oval(10, 10, 3.4, 2.6, skin)
+    a.rect(8, 9, 1, 2, INK); a.rect(11, 9, 1, 2, INK)
+    a.rect(6, 12, 9, 5, coat)
+    a.oval(10, 13, 3, 3, beard)
+    if still:
+        a.rect(6, 17, 4, 2, boot); a.rect(11, 17, 4, 2, boot)
+    else:
+        a.rect(5 - step, 17, 4, 2, boot); a.rect(11 + step, 17 - step, 4, 2, boot)
+    return a.outline()
+
+
+def mole(frame):
+    a = Img(n=20)
+    earth, clod, fur, pink = (132, 96, 60), (166, 126, 82), (70, 62, 78), (232, 150, 150)
+    if frame < 2:
+        a.oval(10, 14 - frame, 7 + frame, 4 + frame, earth)
+        for x, y in ((6, 12), (11, 10), (14, 13), (8, 15)):
+            a.rect(x + frame * (1 if x > 10 else -1), y - frame, 2, 2, clod)
+    else:
+        a.oval(10, 16, 9, 3.6, earth)
+        a.oval(10, 10, 5, 6, fur)
+        a.oval(10, 11, 2.4, 2, pink)
+        a.rect(7, 8, 1, 1, INK); a.rect(12, 8, 1, 1, INK)
+        a.rect(3, 13, 4, 2, pink); a.rect(13, 13, 4, 2, pink)
+    return a.outline()
+
+
+def monkey(step, pose=None):
+    a = Img(n=20)
+    fur, dark, face = (138, 96, 64), (100, 68, 46), (240, 204, 168)
+    a.line(3, 14, 1, 7, dark, 2); a.line(1, 7, 4, 5, dark, 2)             # tail with a curl
+    if pose == "sit":
+        a.oval(9, 14, 4.6, 4.6, fur); a.rect(6, 17, 9, 2, dark)
+        hx, hy = 11, 7
+    elif pose == "climb":
+        a.line(9, 8, 9, 15, fur, 5)
+        a.line(8, 9, 4, 2, fur, 2); a.line(12, 9, 16, 2, fur, 2)          # arms up
+        a.line(8, 15, 5, 18, dark, 2); a.line(12, 15, 15, 17, dark, 2)
+        hx, hy = 11, 7
+    else:
+        a.oval(9, 12.5, 5.6, 3.8, fur)
+        for x, up in ((4, step), (7, 1 - step), (11, step), (14, 1 - step)):
+            a.rect(x, 14, 2, 5 - up, dark)
+        hx, hy = 14, 8
+    a.oval(hx - 4, hy, 1.8, 2, face)                                      # ear
+    a.oval(hx, hy, 4.2, 4, fur)
+    a.oval(hx + 1, hy + 1, 3, 2.8, face)
+    a.dot(hx, hy, INK); a.dot(hx + 2, hy, INK)
+    a.rect(hx, hy + 2, 3, 1, dark)
+    return a.outline()
+
+
 def grass(seed):
     """scenery squares are 16 x 16, so that barriers can be fine"""
     r = random.Random(seed)
@@ -388,6 +513,13 @@ save("cat-grey", cat(0, **grey), cat(1, **grey), cat_sit(**grey), cat_point(**gr
 save("bird", bird(0), bird(1))
 save("noisemaker", noisemaker())
 save("milk", milk())
+save("goat", goat(0), goat(1), goat(0, "chew"), goat(1))
+save("duck", duck(0), duck(1), duck(0, "rest"), duck(0))
+save("duckling", duckling(0), duckling(1))
+save("hedgehog", hedgehog(0), hedgehog(1), hedgehog(0, "ball"), hedgehog(0, "sniff"))
+save("gnome", gnome(0), gnome(1), gnome(0, True), gnome(0, True))
+save("mole", mole(0), mole(1), mole(2))
+save("monkey", monkey(0), monkey(1), monkey(0, "sit"), monkey(0, "climb"))
 save("bone", bone())
 save("dog", dog(0), dog(1), dog_lie(), dog_bow())
 save("grass", grass(1))

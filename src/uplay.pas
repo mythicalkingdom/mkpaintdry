@@ -12,6 +12,10 @@ uses
 const
   StageColour: array[0..3] of TColor = ($FF7438A8, $FF3C64C8, $FF2CA0A4, $FFF0C848);
 
+const
+  CallName: array[0..12] of string = ('meow', 'purr', 'yowl', 'woof', 'bleat', 'munch', 'quack', 'ook',
+    'snuffle', 'squeak', 'scrape', 'rumble', 'caw');
+
 type
   TState = (stReady, stPlaying, stInspect, stWon, stLost);
 
@@ -40,6 +44,8 @@ type
     FNumber, FLives: Integer;
     FTimeLeft, FWait, FCooldown, FRing, FClock, FRingX, FRingY: Single;
     FBrush, FPrints, FNoise, FPickUp, FWin, FLose: TSound;
+    FCalls: array[0..High(CallName)] of TSound;
+    FCallWait: array[0..High(CallName)] of Single;   { so that none chatters }
     function Image(const Name: string; Size: Integer = 32): TImage;
     procedure FollowPath(Dt: Single);
     procedure Load;
@@ -47,6 +53,8 @@ type
     procedure Play_(Dt: Single);
     procedure UseTool;
     procedure UseSign;
+    procedure Speak(Pest: TPest);
+    procedure AddPest(Kind: TPestClass; C, R: Integer);
     procedure AddItem(Kind: TTool; X, Y: Single);
     procedure Tools(Dt: Single);
     procedure DrawSigns;
@@ -112,6 +120,8 @@ begin
 end;
 
 constructor TPlay.Create;
+var
+  I: Integer;
 begin
   inherited;
   FNumber := FirstLevel;
@@ -130,6 +140,8 @@ begin
 end;
 
 procedure TPlay.Enter;
+var
+  I: Integer;
 begin
   FImages := TStringList.Create;
   FBrush := TSound.Tone(500, 1400, 70, wvNoise, 0.04);
@@ -138,6 +150,7 @@ begin
   FPickUp := TSound.Tone(500, 1000, 120, wvSquare, 0.08);
   FWin := TSound.Tone(400, 900, 600, wvSquare, 0.1);
   FLose := TSound.Tone(400, 60, 600, wvTriangle, 0.3);
+  for I := 0 to High(CallName) do FCalls[I] := TSound.Load('snd-' + CallName[I] + '.wav');
   SetLength(FTexels, PCols * PRows);
   FWall := SDL_CreateTexture(Renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
     PCols, PRows);
@@ -158,6 +171,7 @@ begin
     for I := 0 to FImages.Count - 1 do FImages.Objects[I].Free;
   FImages.Free;
   FBrush.Free; FPrints.Free; FNoise.Free; FPickUp.Free; FWin.Free; FLose.Free;
+  for I := 0 to High(CallName) do FCalls[I].Free;
   inherited;
 end;
 
@@ -199,7 +213,7 @@ begin
     begin
       Pest := PestClass(Kind);
       if Pest <> nil then
-        FSprites.Add(Pest.Spawn(FLevel, Image(Pest.Art, Pest.FrameSize), C, R))
+        AddPest(Pest, C, R)
       else if Kind = 'n' then
         AddItem(tlNoisemaker, C * Cell + Cell / 2, R * Cell + Cell / 2)
       else if Kind = 'm' then
@@ -258,6 +272,36 @@ begin
   FNoise.Play;
   for I := 0 to FSprites.Count - 1 do
     if FSprites[I] is TPest then TPest(FSprites[I]).Scare(FTool, FRingX, FRingY);
+end;
+
+procedure TPlay.Speak(Pest: TPest);
+var
+  I: Integer;
+begin
+  if Pest.Cry = '' then Exit;
+  for I := 0 to High(CallName) do
+    if (CallName[I] = Pest.Cry) and (FCallWait[I] <= 0) then
+    begin
+      FCalls[I].Play;
+      FCallWait[I] := 1.2;
+    end;
+  Pest.Cry := '';
+end;
+
+procedure TPlay.AddPest(Kind: TPestClass; C, R: Integer);
+var
+  Animal: TPest;
+  Young: TDuckling;
+  I: Integer;
+begin
+  Animal := TPest(FSprites.Add(Kind.Spawn(FLevel, Image(Kind.Art, Kind.FrameSize), C, R)));
+  if Animal is TDuck then
+    for I := 1 to 3 do
+    begin
+      Young := TDuckling(FSprites.Add(TDuckling.Spawn(FLevel, Image(TDuckling.Art, TDuckling.FrameSize), C, R)));
+      Young.Mother := TDuck(Animal);
+      Young.Place := I;
+    end;
 end;
 
 procedure TPlay.AddItem(Kind: TTool; X, Y: Single);
@@ -360,6 +404,8 @@ begin
   if FCooldown > 0 then FCooldown := FCooldown - Dt;
   if FSwish > 0 then FSwish := FSwish - Dt;
   if FSquelch > 0 then FSquelch := FSquelch - Dt;
+  for I := 0 to High(FCallWait) do
+    if FCallWait[I] > 0 then FCallWait[I] := FCallWait[I] - Dt;
 
   DX := AxisX;
   OldX := FPainter.X; OldY := FPainter.Y;
@@ -400,6 +446,7 @@ begin
         FPrints.Play;
         FSquelch := 0.35;
       end;
+      Speak(Pest);
     end;
 
   if not FLevel.Guarding and (FLevel.PartsPainted = FLevel.Parts) then

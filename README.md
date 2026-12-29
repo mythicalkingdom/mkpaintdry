@@ -39,6 +39,11 @@ be clean at the end. It is only passed once no paint is wet at all.
 - **The dog** (level 3) adores you and cannot be pushed. It follows you about, leaving big prints, and
   cats will not stay near it. A play bow means it is about to set off. A **bone** keeps it busy, and
   a wet paint sign blocks its way.
+- **Later animals.** The **goat** eats wet paint signs. The **ducklings** follow exactly where their
+  mother has been, so push her and they all go. The **monkey** climbs the outer wall, slowly, and a
+  push beside the wall tips it over; you have to go round. The **hedgehog** is slow, cannot be pushed
+  and leaves a wide smear; the noisemaker curls it up. A **mole** stirs a mound before it pops up:
+  stamp on it. The **garden gnome** only moves while you walk away from it.
 - The bird (level 4) flies over everything and leaves messes. Only the noisemaker moves it, and it takes a while
   to recharge (Space, gamepad A, or lower right of the screen).
 
@@ -52,6 +57,7 @@ the time, drying time, speeds and brush for that level, and the map is drawn in 
 at the top of the first. A new adversary is one class in `src/upests.pas`, listed in `Kinds` there.
 
 `tools/test.sh` checks the rules and every level file, and reports how long a simple simulated painter
-takes on each. `tools/make-art.py` redraws the placeholder pictures.
+takes on each. `tools/make-art.py` redraws the placeholder pictures and
+`tools/make-sounds.py` the animals' calls.
 
 GPL-3.0-or-later (see `LICENSE`).

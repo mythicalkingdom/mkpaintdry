@@ -273,6 +273,14 @@ begin
   Check(L.TakeBait(60, 8, Bait, PX, PY) and (Bait = 'o') and (PY = 100), 'or is picked up again');
   L.Free;
 
+  { a sign can be found and taken away from outside: the goat does; and marks can be broad }
+  L := Ring;
+  L.PlaceSign(14, 2);
+  Check((L.NearestSign(56, 8, 100) = 0) and (L.NearestSign(200, 8, 20) < 0), 'a sign is found by its reach');
+  L.DropSign(0);
+  Check((Length(L.Signs) = 0) and L.Open(14, 2), 'and once gone the way is open');
+  L.Free;
+
   { tools may start out on the grass, and are no part of the paths there }
   L := TLevel.Parse(Map(['', '', '.m', '.......x', '.....@pppppp.n', '.....p.....p', '.....ppppppp']));
   Check((L.CourseL = 5) and (L.CourseR = 11) and (L.Parts > 0) and (Length(L.Spawns) = 2), 'tools outside');

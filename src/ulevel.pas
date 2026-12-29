@@ -131,6 +131,9 @@ type
     function Route(X, Y, GoalX, GoalY: Integer): TWay;
 
     { wet paint signs: the painter passes them, animals on foot do not }
+    function NearestSign(PX, PY, Reach: Single): Integer;     { -1 none }
+    procedure DropSign(I: Integer);
+    function Smear(PX, PY, Long, Wide: Single): Boolean;      { a broad dirty mark on wet paint }
     procedure PutBait(Kind: Char; PX, PY, HX, HY: Single);
     function NearestBait(Kind: Char; PX, PY: Single): Integer;    { within sniffing, -1 none }
     function TakeBait(PX, PY: Single; out Kind: Char; out HX, HY: Single): Boolean;   { picked up again }
@@ -310,7 +313,7 @@ begin
       end;
   for I := 0 to High(Spawns) do
     with Spawns[I] do
-      if (Kind in ['c', 'g', 'd', 'n', 'm', 'o']) and (C >= CourseL) and (C <= CourseR) and (R >= CourseT) and
+      if (Kind in ['c', 'g', 'd', 'a', 'k', 'h', 'z', 'y', 'n', 'm', 'o']) and (C >= CourseL) and (C <= CourseR) and (R >= CourseT) and
         (R <= CourseB) then FLane[C, R] := True;
   for C := 0 to Cols - 1 do
     for R := 0 to Rows - 1 do
@@ -823,17 +826,42 @@ begin
   if NearestOpen(PX, PY, X, Y) then PlaceSign(X, Y);
 end;
 
+function TLevel.NearestSign(PX, PY, Reach: Single): Integer;
+var
+  I: Integer;
+  D: Single;
+begin
+  Result := -1;
+  for I := 0 to High(Signs) do
+  begin
+    D := Hypot(Signs[I].X * Grain - PX, Signs[I].Y * Grain - PY);
+    if D <= Reach then
+    begin
+      Reach := D;
+      Result := I;
+    end;
+  end;
+end;
+
+procedure TLevel.DropSign(I: Integer);
+var
+  J: Integer;
+begin
+  if (I < 0) or (I > High(Signs)) then Exit;
+  Close(Signs[I].X, Signs[I].Y, -1);
+  for J := I to High(Signs) - 1 do Signs[J] := Signs[J + 1];
+  SetLength(Signs, Length(Signs) - 1);
+end;
+
 function TLevel.TakeSign(PX, PY: Single): Boolean;
 var
-  I, J: Integer;
+  I: Integer;
 begin
   for I := 0 to High(Signs) do
     if (Hypot(Signs[I].X * Grain - PX, Signs[I].Y * Grain - PY) <= 12) or
       (Hypot(Signs[I].MX - PX, Signs[I].MY - PY) <= 6) then
     begin
-      Close(Signs[I].X, Signs[I].Y, -1);
-      for J := I to High(Signs) - 1 do Signs[J] := Signs[J + 1];
-      SetLength(Signs, Length(Signs) - 1);
+      DropSign(I);
       Exit(True);
     end;
   Result := False;
@@ -1076,6 +1104,11 @@ begin
   for I := 0 to 2 do
     if Oval(Self, PX + ToeX[I] * Size, PY - 2 + (ToeY[I] + 2) * Size, 1, 0, 1.4 * Size, 1.4 * Size, ptPaws) then
       Result := True;
+end;
+
+function TLevel.Smear(PX, PY, Long, Wide: Single): Boolean;
+begin
+  Result := Oval(Self, PX, PY, 1, 0, Long, Wide, ptPaws);
 end;
 
 function TLevel.Mess(PX, PY: Single): Boolean;

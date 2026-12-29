@@ -12,11 +12,15 @@ uses
 type
   TTool = (tlNone, tlNoisemaker, tlMilk, tlBone);
 
+  { a moment an animal has something to say about }
+  TMoment = (moRest, moRise, moPush);
+
   TPest = class(TSprite)
   public
     Level: TLevel;
     Flock: TSpriteList;           { everyone on the field, for those who mind each other }
     PainterX, PainterY: Single;   { where the painter is, told before each Think }
+    Cry: string;                  { a call it has just made, for whoever plays the sounds }
     constructor Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer); virtual;
     class function Letter: Char; virtual; abstract;
     class function Art: string; virtual; abstract;
@@ -42,6 +46,7 @@ type
     FLook: Single;                   { eyeing where it means to go }
     FStamina: Single;                { walking left in it before it sits }
     FStill: Boolean;                 { has been stopped: its paws mark the spot as it goes }
+    FBeside: Boolean;                { has flopped down by the painter and said so }
     FLured: Boolean;                 { has smelt milk, and can think of nothing else }
     FRoute: TWay;          { the way it showed }
     FTrap: Single;                   { startled by a sign it was pushed into }
@@ -50,7 +55,7 @@ type
     procedure NewIdea;
     function PushOn: Boolean;
     function Lured(Dt: Single): Boolean;     { true while it is at the saucer }
-    procedure Trap;
+    procedure Trap; virtual;
     function Apart(PX, PY: Single): Single;   { from the nearest other cat or where it is bound }
   protected
     function PaintTaste: Single; virtual;     { how often wet paint wins over the painter }
@@ -61,6 +66,11 @@ type
     function Rest: Single; virtual;           { seconds it then sits }
     function Look: Single; virtual;           { seconds it shows its hand before setting off }
     function Devoted: Boolean; virtual;       { flops down beside the painter on reaching him }
+    function Roams: Boolean; virtual;         { takes strolls on the grass }
+    function Wary: Boolean; virtual;          { keeps clear of a dog }
+    function Stride: Single; virtual;         { pixels between its marks }
+    function Busy(Dt: Single): Boolean; virtual;   { something better to do than walk }
+    function Voice(Moment: TMoment): string; virtual;
     function Print: Boolean; virtual;         { leave a paw print here }
   private
     procedure Choose;
@@ -89,6 +99,7 @@ type
     its way, keeps it off.  Cats will not stay near it. }
   TDog = class(TCat)
   protected
+    function Voice(Moment: TMoment): string; override;
     function PaintTaste: Single; override;
     function Fancy: Char; override;
     function Speed: Single; override;
@@ -97,11 +108,140 @@ type
     function Print: Boolean; override;
     function Look: Single; override;
     function Devoted: Boolean; override;
+    function Roams: Boolean; override;
+    function Wary: Boolean; override;
   public
     constructor Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer); override;
     class function Letter: Char; override;
     class function Art: string; override;
     class function FrameSize: Integer; override;
+    procedure Shove(DX, DY: Single); override;
+  end;
+
+  { The goat.  Eats wet paint signs.  Can be pushed. }
+  TGoat = class(TCat)
+  private
+    FChew: Single;
+    FAfter: Boolean;   { has its eye on a sign }
+  protected
+    function Voice(Moment: TMoment): string; override;
+    procedure Trap; override;
+    function Busy(Dt: Single): Boolean; override;
+    function Fancy: Char; override;
+    function Speed: Single; override;
+    function Print: Boolean; override;
+  public
+    class function Letter: Char; override;
+    class function Art: string; override;
+  end;
+
+  { Mother duck.  Her ducklings follow exactly where she has been, so push her and all go. }
+  TDuck = class(TCat)
+  private
+    FPath: array[0..127] of record X, Y: Single; end;   { where she has been, a pixel apart }
+    FSteps: Integer;
+  protected
+    function Voice(Moment: TMoment): string; override;
+    function PaintTaste: Single; override;
+    function Fancy: Char; override;
+    function Stint: Single; override;
+    function Print: Boolean; override;
+  public
+    class function Letter: Char; override;
+    class function Art: string; override;
+    function Think(Dt: Single): Boolean; override;
+    procedure Behind(Pixels: Integer; out AX, AY: Single);
+  end;
+
+  { one of hers: never in a level file by itself }
+  TDuckling = class(TPest)
+  private
+    FStepX, FStepY: Single;
+  public
+    Mother: TDuck;
+    Place: Integer;    { 1 is first in line }
+    class function Letter: Char; override;
+    class function Art: string; override;
+    class function FrameSize: Integer; override;
+    function Think(Dt: Single): Boolean; override;
+  end;
+
+  { The hedgehog.  Very slow, will not be shoved, and drags a wide smear.  Noise curls it up. }
+  THedgehog = class(TCat)
+  protected
+    function Voice(Moment: TMoment): string; override;
+    function PaintTaste: Single; override;
+    function Fancy: Char; override;
+    function Speed: Single; override;
+    function Stint: Single; override;
+    function Rest: Single; override;
+    function Look: Single; override;
+    function Stride: Single; override;
+    function Wary: Boolean; override;
+    function Print: Boolean; override;
+  public
+    class function Letter: Char; override;
+    class function Art: string; override;
+    procedure Shove(DX, DY: Single); override;
+    procedure Scare(Tool: TTool; FromX, FromY: Single); override;
+  end;
+
+  { The garden gnome.  Never moves while you might see it: only as you walk away. }
+  TGnome = class(TCat)
+  private
+    FSeenX, FSeenY: Single;   { where the painter was }
+    FKnown: Boolean;
+  protected
+    function Voice(Moment: TMoment): string; override;
+    function PaintTaste: Single; override;
+    function Fancy: Char; override;
+    function Speed: Single; override;
+    function Stint: Single; override;
+    function Rest: Single; override;
+    function Look: Single; override;
+    function Roams: Boolean; override;
+    function Wary: Boolean; override;
+    function Print: Boolean; override;
+  public
+    constructor Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer); override;
+    class function Letter: Char; override;
+    class function Art: string; override;
+    function Think(Dt: Single): Boolean; override;
+    procedure Shove(DX, DY: Single); override;
+  end;
+
+  { The mole.  Works up under wet paint: a mound stirs first, and a boot on it sends it back. }
+  TMole = class(TPest)
+  private
+    FState: (moUnder, moStirring, moUp);
+    FWait: Single;
+  public
+    constructor Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer); override;
+    class function Letter: Char; override;
+    class function Art: string; override;
+    class function FrameSize: Integer; override;
+    function Think(Dt: Single): Boolean; override;
+    procedure Shove(DX, DY: Single); override;
+  end;
+
+  { The monkey.  Climbs the wall when what it wants is on the other side, and a push by the
+    wall tips it over.  The painter must go round by an exit. }
+  TMonkey = class(TCat)
+  private
+    FVault: Single;                  { seconds of a climb still to go }
+    FFromX, FFromY: Single;
+    FThrown: Boolean;                { pushed over, not climbing for itself }
+    function Across(out AX, AY: Integer): Boolean;   { the point the other side of the wall }
+    procedure Climb(AX, AY: Integer; Thrown: Boolean);
+  protected
+    function Voice(Moment: TMoment): string; override;
+    function Fancy: Char; override;
+    function Speed: Single; override;
+    function Print: Boolean; override;
+  public
+    class function Letter: Char; override;
+    class function Art: string; override;
+    function Think(Dt: Single): Boolean; override;
     procedure Shove(DX, DY: Single); override;
   end;
 
@@ -231,6 +371,638 @@ begin
   Result := True;
 end;
 
+function TCat.Roams: Boolean;
+begin
+  Result := True;
+end;
+
+function TCat.Wary: Boolean;
+begin
+  Result := True;
+end;
+
+function TCat.Stride: Single;
+begin
+  Result := 16;
+end;
+
+function TCat.Busy(Dt: Single): Boolean;
+begin
+  Result := Lured(Dt);
+end;
+
+function TDog.Roams: Boolean;
+begin
+  Result := False;
+end;
+
+function TDog.Wary: Boolean;
+begin
+  Result := False;
+end;
+
+{ ---- goat }
+
+class function TGoat.Letter: Char;
+begin
+  Result := 'a';
+end;
+
+class function TGoat.Art: string;
+begin
+  Result := 'goat';
+end;
+
+function TGoat.Fancy: Char;
+begin
+  Result := #0;
+end;
+
+function TGoat.Speed: Single;
+begin
+  Result := 1.3 * Level.CatSpeed;
+end;
+
+function TGoat.Print: Boolean;
+begin
+  Result := Level.Paw(X, Y + 5, 1.2);
+end;
+
+procedure TGoat.Trap;
+begin
+  { a sign is no trap to it: it stops, and tucks in }
+  FMoving := False;
+  FShoved := False;
+  FInterest := 0;
+end;
+
+{ a sign anywhere is what it wants; beside one, it chews until the sign is gone }
+function TGoat.Busy(Dt: Single): Boolean;
+var
+  I, GX, GY: Integer;
+  SX, SY: Single;
+begin
+  Result := False;
+  I := Level.NearestSign(X, Y, 1000);
+  if I < 0 then
+  begin
+    if FAfter then FInterest := 0;
+    FAfter := False;
+    FChew := 0;
+    Exit;
+  end;
+  SX := Level.Signs[I].X * Grain;
+  SY := Level.Signs[I].Y * Grain;
+  if Hypot(SX - X, SY - Y) <= 16 then
+  begin
+    FMoving := False;
+    FStill := True;
+    FLook := 0;
+    FRest := 0;
+    FlipX := SX < X;
+    Frame := 2;
+    FChew := FChew + Dt * Level.Pace;
+    if FChew >= 3 then
+    begin
+      Level.DropSign(I);
+      Cry := 'munch';
+      FChew := 0;
+    end;
+    Exit(True);
+  end;
+  FChew := 0;
+  if Level.NearestOpen(SX, SY, GX, GY) and (Length(Level.Route(FAtX, FAtY, GX, GY)) > 0) then
+  begin
+    if not FAfter then
+    begin
+      FAfter := True;
+      FMoving := False;
+      FRest := 0;
+      FLook := 1.2;
+    end;
+    FGoalX := GX; FGoalY := GY;
+    FAfterPaint := True;
+    FInterest := 1;
+  end;
+end;
+
+{ ---- ducks }
+
+class function TDuck.Letter: Char;
+begin
+  Result := 'k';
+end;
+
+class function TDuck.Art: string;
+begin
+  Result := 'duck';
+end;
+
+function TDuck.PaintTaste: Single;
+begin
+  Result := 0.8;
+end;
+
+function TDuck.Fancy: Char;
+begin
+  Result := #0;
+end;
+
+function TDuck.Stint: Single;
+begin
+  Result := 3 * Level.CatWalk;
+end;
+
+function TDuck.Print: Boolean;
+begin
+  Result := Level.Paw(X, Y + 4, 0.9);
+end;
+
+function TDuck.Think(Dt: Single): Boolean;
+var
+  LX, LY, Len: Single;
+begin
+  Result := inherited Think(Dt);
+  if FSteps = 0 then
+  begin
+    FPath[0].X := X; FPath[0].Y := Y;
+    FSteps := 1;
+  end;
+  repeat
+    LX := FPath[(FSteps - 1) mod 128].X;
+    LY := FPath[(FSteps - 1) mod 128].Y;
+    Len := Hypot(X - LX, Y - LY);
+    if Len < 1 then Break;
+    FPath[FSteps mod 128].X := LX + (X - LX) / Len;
+    FPath[FSteps mod 128].Y := LY + (Y - LY) / Len;
+    Inc(FSteps);
+  until False;
+end;
+
+procedure TDuck.Behind(Pixels: Integer; out AX, AY: Single);
+var
+  I: Integer;
+begin
+  AX := X; AY := Y;
+  if FSteps = 0 then Exit;
+  I := Max(0, FSteps - 1 - Min(Pixels, 127));
+  AX := FPath[I mod 128].X;
+  AY := FPath[I mod 128].Y;
+end;
+
+class function TDuckling.Letter: Char;
+begin
+  Result := #0;
+end;
+
+class function TDuckling.Art: string;
+begin
+  Result := 'duckling';
+end;
+
+class function TDuckling.FrameSize: Integer;
+begin
+  Result := 12;
+end;
+
+function TDuckling.Think(Dt: Single): Boolean;
+var
+  AX, AY: Single;
+begin
+  Result := False;
+  Mother.Behind(13 * Place, AX, AY);
+  if Hypot(AX - X, AY - Y) > 0.05 then
+  begin
+    if Abs(AX - X) > 0.05 then FlipX := AX < X;
+    Age := Age + Dt;
+    Frame := Trunc(Age * 8) and 1;
+  end
+  else
+    Frame := 0;
+  X := AX; Y := AY;
+  if Hypot(X - FStepX, Y - FStepY) >= 12 then
+  begin
+    FStepX := X; FStepY := Y;
+    Result := Level.Paw(X, Y + 3, 0.6);
+  end;
+end;
+
+{ ---- hedgehog }
+
+class function THedgehog.Letter: Char;
+begin
+  Result := 'h';
+end;
+
+class function THedgehog.Art: string;
+begin
+  Result := 'hedgehog';
+end;
+
+function THedgehog.PaintTaste: Single;
+begin
+  Result := 0.9;
+end;
+
+function THedgehog.Fancy: Char;
+begin
+  Result := #0;
+end;
+
+function THedgehog.Speed: Single;
+begin
+  Result := 0.55 * Level.CatSpeed;
+end;
+
+function THedgehog.Stint: Single;
+begin
+  Result := 6 * Level.CatWalk;
+end;
+
+function THedgehog.Rest: Single;
+begin
+  Result := 0.5 * Level.CatPause;
+end;
+
+function THedgehog.Look: Single;
+begin
+  Result := 1.5;
+end;
+
+function THedgehog.Stride: Single;
+begin
+  Result := 4;
+end;
+
+function THedgehog.Wary: Boolean;
+begin
+  Result := False;
+end;
+
+function THedgehog.Print: Boolean;
+begin
+  Result := Level.Smear(X, Y + 3, 5, 4);
+end;
+
+procedure THedgehog.Shove(DX, DY: Single);
+begin
+  { prickles }
+end;
+
+procedure THedgehog.Scare(Tool: TTool; FromX, FromY: Single);
+begin
+  if (Tool <> tlNoisemaker) or (Hypot(X - FromX, Y - FromY) > NoiseRange) then Exit;
+  { into a ball, where it is }
+  FMoving := False;
+  FLook := 0;
+  FInterest := 0;
+  FRest := 10;
+  Cry := 'squeak';
+end;
+
+{ ---- gnome }
+
+constructor TGnome.Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer);
+begin
+  inherited;
+  FRest := 0;
+end;
+
+class function TGnome.Letter: Char;
+begin
+  Result := 'z';
+end;
+
+class function TGnome.Art: string;
+begin
+  Result := 'gnome';
+end;
+
+function TGnome.PaintTaste: Single;
+begin
+  Result := 1;
+end;
+
+function TGnome.Fancy: Char;
+begin
+  Result := #0;
+end;
+
+function TGnome.Speed: Single;
+begin
+  Result := 1.8 * Level.CatSpeed;
+end;
+
+function TGnome.Stint: Single;
+begin
+  Result := 1000;
+end;
+
+function TGnome.Rest: Single;
+begin
+  Result := 0;
+end;
+
+function TGnome.Look: Single;
+begin
+  Result := 0;
+end;
+
+function TGnome.Roams: Boolean;
+begin
+  Result := False;
+end;
+
+function TGnome.Wary: Boolean;
+begin
+  Result := False;
+end;
+
+function TGnome.Print: Boolean;
+begin
+  Result := Level.Paw(X, Y + 5, 0.9);
+end;
+
+function TGnome.Think(Dt: Single): Boolean;
+var
+  Away: Boolean;
+begin
+  { walking away: he moved, and it took him further from here }
+  Away := FKnown and (Hypot(PainterX - FSeenX, PainterY - FSeenY) > 0.1) and
+    ((PainterX - FSeenX) * (X - PainterX) + (PainterY - FSeenY) * (Y - PainterY) < 0);
+  FSeenX := PainterX; FSeenY := PainterY;
+  FKnown := True;
+  if Away then Exit(inherited Think(Dt));
+  Frame := 2;
+  FStill := True;
+  Result := False;
+end;
+
+procedure TGnome.Shove(DX, DY: Single);
+begin
+  { solid stone }
+end;
+
+{ ---- mole }
+
+constructor TMole.Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer);
+begin
+  inherited;
+  HalfW := 7; HalfH := 7;
+  FWait := 6;
+  FState := moUnder;
+  X := -100;   { nowhere to be seen }
+end;
+
+class function TMole.Letter: Char;
+begin
+  Result := 'e';
+end;
+
+class function TMole.Art: string;
+begin
+  Result := 'mole';
+end;
+
+class function TMole.FrameSize: Integer;
+begin
+  Result := 20;
+end;
+
+function TMole.Think(Dt: Single): Boolean;
+var
+  PX, PY, N: Integer;
+  Wet: array of TPoint;
+begin
+  Result := False;
+  Age := Age + Dt;
+  FWait := FWait - Dt * Level.Pace;
+  if FState = moStirring then Frame := Trunc(Age * 8) and 1;
+  if FWait > 0 then Exit;
+  case FState of
+    moUnder:
+      begin
+        SetLength(Wet, PCols * PRows);
+        N := 0;
+        for PX := 0 to PCols - 1 do
+          for PY := 0 to PRows - 1 do
+            if Level.IsWet(PX, PY) then
+            begin
+              Wet[N] := Point(PX * Patch, PY * Patch);
+              Inc(N);
+            end;
+        if N = 0 then
+        begin
+          FWait := 1;
+          Exit;
+        end;
+        N := Random(N);
+        X := Wet[N].X; Y := Wet[N].Y;
+        FState := moStirring;
+        FWait := 1.5;
+        Frame := 0;
+        Cry := 'rumble';
+      end;
+    moStirring:
+      begin
+        FState := moUp;
+        FWait := 1.2;
+        Frame := 2;
+        Result := Level.Smear(X, Y, 11, 9);
+      end;
+    moUp:
+      begin
+        FState := moUnder;
+        FWait := 4 + 3 * Random;
+        X := -100;
+      end;
+  end;
+end;
+
+procedure TMole.Shove(DX, DY: Single);
+begin
+  if FState = moUnder then Exit;
+  Cry := 'squeak';
+  FState := moUnder;
+  FWait := 8;
+  X := -100;
+end;
+
+{ ---- monkey }
+
+const
+  ClimbTime = 2.0;   { seconds over the wall: it is not a quick way }
+
+class function TMonkey.Letter: Char;
+begin
+  Result := 'y';
+end;
+
+class function TMonkey.Art: string;
+begin
+  Result := 'monkey';
+end;
+
+function TMonkey.Fancy: Char;
+begin
+  Result := #0;
+end;
+
+function TMonkey.Speed: Single;
+begin
+  Result := 1.2 * Level.CatSpeed;
+end;
+
+function TMonkey.Print: Boolean;
+begin
+  Result := Level.Paw(X, Y + 4);
+end;
+
+function TMonkey.Across(out AX, AY: Integer): Boolean;
+var
+  PX, PY, L, T, R, B, OX, OY: Integer;
+  Inside: Boolean;
+
+  { the wall stands at Edge; a path's middle is half a square inside it, the grass as far out.
+    Out is the way out of the course, -1 or 1 }
+  procedure Side(var O: Integer; P, Edge, Out_: Integer);
+  begin
+    if Inside and (P = Edge - Out_ * Cell div 2) then O := Edge + Out_ * Cell div 2
+    else if not Inside and (P = Edge + Out_ * Cell div 2) then O := Edge - Out_ * Cell div 2;
+  end;
+
+begin
+  PX := FAtX * Grain; PY := FAtY * Grain;
+  L := Level.CourseL * Cell; T := Level.CourseT * Cell;
+  R := (Level.CourseR + 1) * Cell; B := (Level.CourseB + 1) * Cell;
+  Inside := Level.OnCourse(FAtX, FAtY);
+  OX := PX; OY := PY;
+  if (PY >= T) and (PY <= B) then
+  begin
+    Side(OX, PX, L, -1);
+    Side(OX, PX, R, 1);
+  end;
+  if (OX = PX) and (PX >= L) and (PX <= R) then
+  begin
+    Side(OY, PY, T, -1);
+    Side(OY, PY, B, 1);
+  end;
+  AX := OX div Grain; AY := OY div Grain;
+  if (OX = PX) and (OY = PY) then Exit(False);
+  if Inside then Result := Level.InYard(AX, AY) else Result := Level.OnCourse(AX, AY);
+end;
+
+procedure TMonkey.Climb(AX, AY: Integer; Thrown: Boolean);
+begin
+  FFromX := X; FFromY := Y;
+  FTargetX := AX; FTargetY := AY;
+  FVault := ClimbTime;
+  Cry := 'ook';
+  FThrown := Thrown;
+  FMoving := False;
+  FShoved := False;
+  FLook := 0;
+  FRest := 0;
+  if AX <> FAtX then FlipX := AX < FAtX;
+end;
+
+function TMonkey.Think(Dt: Single): Boolean;
+var
+  AX, AY: Integer;
+  Part: Single;
+begin
+  if FVault > 0 then
+  begin
+    FVault := Max(0, FVault - Dt);
+    Part := 1 - FVault / ClimbTime;
+    Frame := 3;
+    if Part < 0.3 then Part := Part / 0.3 / 2            { up }
+    else if Part < 0.7 then
+    begin
+      Part := 0.5;                                       { perched on top }
+      Frame := 2;
+    end
+    else Part := 0.5 + (Part - 0.7) / 0.3 / 2;           { and down }
+    X := FFromX + (FTargetX * Grain - FFromX) * Part;
+    Y := FFromY + (FTargetY * Grain - FFromY) * Part - 10 * Sin(Pi * Part);
+    if FVault > 0 then Exit(False);
+    X := FTargetX * Grain; Y := FTargetY * Grain;
+    FAtX := FTargetX; FAtY := FTargetY;
+    FStepX := X; FStepY := Y;
+    if Level.Signed(FAtX, FAtY) then Trap
+    else if FThrown and Level.InYard(FAtX, FAtY) then
+    begin
+      FRest := 2 * Level.CatPause;
+      FInterest := 0;
+    end
+    else if FThrown then
+    begin
+      FRest := 1.5;
+      FInterest := 0;
+    end
+    else
+      FRest := 1;   { gets its breath back }
+    Exit(Print);   { it lands with a slap }
+  end;
+  { on its way somewhere the other side of the wall: up and over at the first chance }
+  if not FMoving and not FShoved and (FTrap <= 0) and (FRest <= 0) and (FLook <= 0) and (FInterest > 0) and
+    (Level.InYard(FGoalX, FGoalY) <> Level.InYard(FAtX, FAtY)) and Across(AX, AY) then
+  begin
+    Climb(AX, AY, False);
+    Exit(False);
+  end;
+  Result := inherited Think(Dt);
+end;
+
+procedure TMonkey.Shove(DX, DY: Single);
+var
+  AX, AY: Integer;
+begin
+  if (FVault > 0) or FShoved or (FTrap > 0) then Exit;
+  { from the grass it takes a push towards the wall; from the path any push will do }
+  if Across(AX, AY) and
+    (Level.OnCourse(FAtX, FAtY) or ((AX - FAtX) * DX + (AY - FAtY) * DY > 0)) then Climb(AX, AY, True)
+  else
+    inherited;
+end;
+
+function TCat.Voice(Moment: TMoment): string;
+const
+  Says: array[TMoment] of string = ('purr', 'meow', 'yowl');
+begin
+  Result := Says[Moment];
+end;
+
+function TDog.Voice(Moment: TMoment): string;
+begin
+  if Moment = moRest then Result := 'woof' else Result := '';
+end;
+
+function TGoat.Voice(Moment: TMoment): string;
+begin
+  if Moment = moRest then Result := '' else Result := 'bleat';
+end;
+
+function TDuck.Voice(Moment: TMoment): string;
+begin
+  if Moment = moRest then Result := '' else Result := 'quack';
+end;
+
+function TMonkey.Voice(Moment: TMoment): string;
+begin
+  if Moment = moRest then Result := '' else Result := 'ook';
+end;
+
+function THedgehog.Voice(Moment: TMoment): string;
+begin
+  if Moment = moRise then Result := 'snuffle' else Result := '';
+end;
+
+function TGnome.Voice(Moment: TMoment): string;
+begin
+  if Moment = moRise then Result := 'scrape' else Result := '';
+end;
+
 function TCat.Print: Boolean;
 begin
   Result := Level.Paw(X, Y + 4);
@@ -339,7 +1111,7 @@ begin
   FInterest := 3 + Random * 4;
   FLook := Look;
   { out through a gate for a stroll on the grass }
-  if (Length(Level.Gates) > 0) and not Devoted and (Random(100) < Level.Roam) then
+  if (Length(Level.Gates) > 0) and Roams and (Random(100) < Level.Roam) then
     for I := 1 to 200 do
     begin
       PX := Random(NodesX); PY := Random(NodesY);
@@ -397,6 +1169,8 @@ begin
       FLook := 0;
       FRest := Rest;
       FInterest := 0;
+      if not FBeside then Cry := Voice(moRest);
+      FBeside := True;
       Exit;
     end;
     if Level.StepToward(FAtX, FAtY, FGoalX, FGoalY, NX, NY) then
@@ -433,6 +1207,7 @@ end;
 procedure TCat.Trap;
 begin
   FTrap := Level.TrapTime;
+  Cry := Voice(moPush);
   FMoving := False;
   FShoved := False;
   FLook := 0;
@@ -500,12 +1275,12 @@ begin
     FTrap := FTrap - Dt;
     Exit;
   end;
-  if not FShoved and Lured(Dt) then Exit;
+  if not FShoved and Busy(Dt) then Exit;
   { no love lost: the timid one makes off }
-  if not (Self is TDog) and not FShoved and (Flock <> nil) then
+  if not FShoved and (Flock <> nil) then
     for I := 0 to Flock.Count - 1 do
       { any cat gives a dog a wide berth; only the timid one minds another cat }
-      if (Flock[I] is TCat) and (Flock[I] <> Self) and (Timid or (Flock[I] is TDog)) and
+      if (Flock[I] is TCat) and (Flock[I] <> Self) and (Timid or (Wary and (Flock[I] is TDog))) and
         (Hypot(TCat(Flock[I]).X - X, TCat(Flock[I]).Y - Y) < IfThen(Flock[I] is TDog, 34, 18)) then
         Shove(X - TCat(Flock[I]).X + 0.01, Y - TCat(Flock[I]).Y);
   if FRest > 0 then
@@ -538,6 +1313,7 @@ begin
   if FStill then
   begin
     FStill := False;
+    Cry := Voice(moRise);
     FStepX := X; FStepY := Y;
     Result := Print;
   end;
@@ -562,6 +1338,7 @@ begin
     else if (FStamina <= 0) and not FLured and not Level.InYard(FAtX, FAtY) then
     begin
       FRest := Rest * (0.5 + Random);
+      if Rest > 0 then Cry := Voice(moRest);
       FStamina := Stint * (0.5 + Random);
       { a new idea when it gets up, unless it is on its way out }
       if not Level.InYard(FGoalX, FGoalY) then FInterest := 0;
@@ -580,7 +1357,7 @@ begin
 
   FAtX := Round(X / Grain);
   FAtY := Round(Y / Grain);
-  if Hypot(X - FStepX, Y - FStepY) >= 16 then
+  if Hypot(X - FStepX, Y - FStepY) >= Stride then
   begin
     FStepX := X; FStepY := Y;
     Result := Print or Result;
@@ -649,6 +1426,7 @@ procedure TCat.Shove(DX, DY: Single);
     FTargetY := FAtY + StepY;
     FMoving := True;
     FShoved := True;
+    Cry := Voice(moPush);
     FRest := 0;
     FLook := 0;
     FInterest := 0;
@@ -711,7 +1489,11 @@ begin
   if FAway > 0 then
   begin
     FAway := FAway - Dt;
-    if FAway <= 0 then Choose;
+    if FAway <= 0 then
+    begin
+      Choose;
+      Cry := 'caw';   { back again }
+    end;
   end;
   DX := FGoX - X;
   DY := FGoY - Y;
@@ -728,6 +1510,7 @@ begin
     if FWait <= 0 then
     begin
       Result := Level.Mess(X, Y);
+      if Result then Cry := 'caw';
       if Result then FWait := 5 / Max(Level.Pace, 0.1);
     end;
     Choose;
@@ -745,10 +1528,12 @@ begin
   FGoX := X + (X - FromX) / Dist * 800;
   FGoY := Y + (Y - FromY) / Dist * 800;
   FAway := 8;
+  Cry := 'caw';
 end;
 
 const
-  Kinds: array[0..3] of TPestClass = (TCat, TGingerCat, TDog, TBird);
+  Kinds: array[0..9] of TPestClass = (TCat, TGingerCat, TDog, TGoat, TDuck, TMonkey, THedgehog,
+    TGnome, TMole, TBird);
 
 function PestClass(Letter: Char): TPestClass;
 var
