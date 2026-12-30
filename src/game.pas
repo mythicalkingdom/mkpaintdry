@@ -100,6 +100,8 @@ begin
   Config.Title := 'Watching Paint Dry';
   Config.Org := 'mythicalkingdom';
   Config.Name := 'mkpaintdry';
+  TouchPad := True;    { arrows to walk by, as on the desktop }
+  PadLift := 18;       { clear of the hint line }
   Config.SplashSeconds := 0;   { the title screen is enough }
   RunApp(Config, TTitle.Create);
 end;

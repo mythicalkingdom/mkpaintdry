@@ -127,18 +127,59 @@ def gap(ms):
     return [0.0] * int(RATE * ms / 1000)
 
 
-def save(name, *parts):
+def save(name, *parts, folder=OUT):
     data = [s for p in parts for s in p]
     raw = b"".join(struct.pack("<h", int(max(-1, min(1, s)) * 32767)) for s in data)
     head = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(raw), b"WAVE", b"fmt ", 16, 1, 1,
                        RATE, RATE * 2, 2, 16, b"data", len(raw))
-    open(os.path.join(OUT, "snd-" + name + ".wav"), "wb").write(head + raw)
+    open(os.path.join(folder, "snd-" + name + ".wav"), "wb").write(head + raw)
 
 
-# "mee-ow": the mouth starts spread and narrow, opens wide, then rounds shut
-save("meow", voice(620, (520, 700, 760, 640, 430), [
-    ((320, 450, 950, 800, 420), 90, 1.0), ((2600, 2300, 1700, 1200, 850), 130, .8),
-    (3400, 250, .3)], breath=.04, wobble=(6, .015), attack=.12, release=.3))
+def meow(ms, pitch, f1, f2, peak=0.65):
+    """a cat's voice added up harmonic by harmonic.  A buzz through filters has too few harmonics
+    at this pitch for the vowels to be heard; here each is given the loudness its vowel would:
+    a closed "m", then "ee", "a", "oh", "oo" as the mouth moves."""
+    r = random.Random(3)
+    n = int(RATE * ms / 1000)
+    out, phase = [], 0.0
+    for i in range(n):
+        t = i / n
+        hz = at(pitch, t) * (1 + .012 * math.sin(2 * math.pi * 6 * i / RATE) * t)
+        phase += hz / RATE
+        one, two = at(f1, t), at(f2, t)
+        hum = max(0.0, 1 - t / .14)                  # lips still shut
+        v = 0.0
+        for k in range(1, int(8000 / hz) + 1):
+            f = k * hz
+            gain = 1 / (1 + ((f - one) / 170) ** 2) + .8 / (1 + ((f - two) / 220) ** 2) \
+                + .25 / (1 + ((f - 3100) / 350) ** 2) + .02
+            if k > 1:
+                gain *= 1 - .9 * hum
+            v += gain / k ** .35 * math.sin(2 * math.pi * k * phase)
+        v += .03 * r.uniform(-1, 1) * (1 - hum)
+        loud = .3 + .7 * min(1.0, max(0.0, (t - .08) / .12))
+        out.append(v * loud * envelope(t, .07, .3))
+    return level(out, peak)
+
+
+# chosen by ear: "b", then drawn out further into meee-oww.  at() spaces the points evenly, so a
+# vowel is held by giving it more than one.
+MEOWS = {
+    "b": meow(950, (430, 600, 620, 500, 330), (320, 400, 850, 600, 350), (1100, 2100, 1500, 950, 750)),
+    # a longer "eee" and a clearer "ow"
+    "b2": meow(1150, (430, 560, 610, 630, 600, 520, 420, 330),
+               (320, 330, 340, 550, 900, 750, 500, 370), (1100, 2300, 2400, 1900, 1400, 1100, 850, 750)),
+    # more of both
+    "b3": meow(1350, (420, 570, 620, 630, 640, 610, 540, 450, 370, 310),
+               (320, 310, 320, 330, 600, 950, 850, 600, 420, 360),
+               (1100, 2400, 2500, 2400, 1800, 1400, 1100, 900, 750, 700)),
+}
+MEOW = "b2"
+save("meow", MEOWS[MEOW])
+tries = os.path.join(OUT, "..", "build", "meows")
+if os.path.isdir(tries):
+    for key, data in MEOWS.items():
+        save("meow-" + key, data, folder=tries)
 save("yowl", voice(560, (600, 1150, 1050, 800, 380), [
     ((500, 1100, 1000, 500), 120, 1.0), ((2400, 1900, 1400, 1000), 160, .8), (3300, 300, .4)],
     breath=.12, rough=.3, wobble=(13, .05), attack=.04, release=.3, peak=.65))

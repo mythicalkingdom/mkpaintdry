@@ -158,7 +158,8 @@ begin
   else DrawTextCentered(284, 'locked: pass level ' + IntToStr(FPick - 1) + ' to open it', $FFA8ACB8);
   Button(16, 320, 96, 'BACK', False);
   Button(528, 320, 96, DifficultyName[Max(0, Difficulty)], False);
-  DrawText(128, 326, 'space or tap: play     X: difficulty', $FFA8ACB8);
+  if TouchSeen then DrawText(128, 326, 'tap a level to play', $FFA8ACB8)
+  else DrawText(128, 326, 'space or tap: play     X: difficulty', $FFA8ACB8);
 end;
 
 { ---- difficulty }
@@ -239,7 +240,7 @@ const
     (Page: 1; Art: ''; Size: 0; Text: 'Leave          Escape / Back'),
     (Page: 1; Art: ''; Size: 0; Text: ''),
     (Page: 1; Art: ''; Size: 0; Text: 'On a touch screen:'),
-    (Page: 1; Art: ''; Size: 0; Text: '  walk         slide a finger on the left half'),
+    (Page: 1; Art: ''; Size: 0; Text: '  walk         the arrows at the lower left'),
     (Page: 1; Art: ''; Size: 0; Text: '  sign         tap the upper right'),
     (Page: 1; Art: ''; Size: 0; Text: '  tool         tap the lower right'),
     (Page: 1; Art: ''; Size: 0; Text: ''),

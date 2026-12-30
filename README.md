@@ -11,6 +11,9 @@ Built on the [mkgame](mkgame) engine (a git submodule), for Linux, Windows and A
 
 ## Playing
 
+On a phone, walk with the arrow pad at the lower left; tap the lower right to use a tool and the
+upper right for a sign.
+
 Before your first game you choose **easy**, **medium** or **hard**: easy has slower animals and more
 time, hard the reverse. Change it from the level screen. Winning a level unlocks the next. Leave the
 title screen alone to watch a demonstration, or press HELP there. The first time an animal, tool or

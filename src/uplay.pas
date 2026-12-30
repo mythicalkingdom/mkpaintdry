@@ -65,6 +65,7 @@ type
     function Hint: string;
     procedure FindNotes;
     procedure DrawNote;
+    procedure DrawButtonNames;
     function Image(const Name: string; Size: Integer = 32): TImage;
     procedure FollowPath(Dt: Single);
     procedure Load;
@@ -115,6 +116,7 @@ implementation
 
 const
   SpeedOf: array[0..2] of Single = (0.75, 1.0, 1.25);   { animals }
+  DogOf: array[0..2] of Single = (0.6, 1.0, 1.25);      { it follows close, so easier still on easy }
   TimeOf: array[0..2] of Single = (1.3, 1.0, 0.85);     { seconds to paint }
 
 const
@@ -178,6 +180,7 @@ procedure Disc(X, Y, Radius: Single; C: TColor); forward;
 procedure Trestle(X, Y: Single; Size: Integer; Faded: Boolean; Card: Boolean = False; Health: Single = 1); forward;
 
 const
+  NotesAtOnce = 8;
   { shown once each, the first time the thing turns up }
   Notes: array[0..15] of record Key, Art: string; Size: Integer; Head: string; Body: array[0..2] of string; end = (
     (Key: 'exits'; Art: ''; Size: 0; Head: 'EXITS';
@@ -288,6 +291,20 @@ begin
   SetStoreInt('difficulty', N);
 end;
 
+{ on a touch screen, name the buttons that are there rather than keys }
+function Say(const Text: string): string;
+const
+  Keys: array[0..7, 0..1] of string = (('Press X', 'Tap SIGN'), ('X:', 'SIGN:'), ('X sets', 'SIGN sets'),
+    ('X again', 'SIGN again'), ('press Space', 'tap TOOL'), ('Space rattles', 'TOOL rattles'),
+    ('Space', 'TOOL'), ('space or tap', 'tap'));
+var
+  I: Integer;
+begin
+  Result := Text;
+  if not TouchSeen then Exit;
+  for I := 0 to High(Keys) do Result := StringReplace(Result, Keys[I, 0], Keys[I, 1], [rfReplaceAll]);
+end;
+
 constructor TPlay.Create;
 begin
   inherited;
@@ -390,8 +407,8 @@ begin
   { the level files are medium }
   if not FDemo then
     case Difficulty of
-      0: FLevel.Harden(SpeedOf[0], TimeOf[0]);
-      2: FLevel.Harden(SpeedOf[2], TimeOf[2]);
+      0: FLevel.Harden(SpeedOf[0], DogOf[0], TimeOf[0]);
+      2: FLevel.Harden(SpeedOf[2], DogOf[2], TimeOf[2]);
     end;
   FMap := TTileMap.Create(FLevel.Ground, Cell);
   FMap.SetImage('.', Image('grass', Cell));
@@ -690,6 +707,7 @@ end;
 procedure TPlay.Update(Dt: Single);
 var
   Go: Boolean;
+  I: Integer;
 begin
   FClock := FClock + Dt;
   if FRing > 0 then FRing := FRing - Dt;
@@ -704,6 +722,7 @@ begin
     Exit;
   end;
   if Pressed(btStart) then PushScene(TPauseScene.Create);
+  Touch := Length(FNotes) = 0;     { no buttons over the card of new things }
   if FWait > 0 then FWait := FWait - Dt;
   Go := (FWait <= 0) and (Pressed(btFire) or PointerPressed);
   case FState of
@@ -712,8 +731,11 @@ begin
       begin
         if Go then
         begin
-          if not FCheat then SetStoreInt('seen-' + Notes[FNotes[0]].Key, 1);
-          Delete(FNotes, 0, 1);
+          for I := 1 to Min(Length(FNotes), NotesAtOnce) do
+          begin
+            if not FCheat then SetStoreInt('seen-' + Notes[FNotes[0]].Key, 1);
+            Delete(FNotes, 0, 1);
+          end;
           FWait := 0.5;
         end;
       end
@@ -1118,7 +1140,7 @@ procedure TPlay.Message_(const Head, Line: string);
 begin
   FillRect(80, ScreenH div 2 - 48, ScreenW - 160, 96, $E0181820);
   DrawTextCentered(ScreenH div 2 - 36, Head, $FFF0C848, 2);
-  DrawTextCentered(ScreenH div 2 + 12, Line);
+  DrawTextCentered(ScreenH div 2 + 12, Say(Line));
 end;
 
 procedure TPlay.Draw;
@@ -1128,18 +1150,19 @@ begin
   CamY := -Bar;
   DrawField;
   DrawStatus;
+  DrawButtonNames;
   if FDemo then
   begin
     { what is being shown, under the bar }
     FillRect(0, Bar, ScreenW, 36, $D0181820);
-    DrawTextCentered(Bar + 2, Script[Min(FStep, High(Script))].Text, $FFF0C848);
+    DrawTextCentered(Bar + 2, Say(Script[Min(FStep, High(Script))].Text), $FFF0C848);
     DrawTextCentered(Bar + 19, 'press or tap to leave the demonstration', $FFA8ACB8);
     Exit;
   end;
   if FState in [stPlaying, stInspect] then
   begin
     FillRect(0, ScreenH - 16, ScreenW, 16, $B0181820);
-    DrawTextCentered(ScreenH - 16, Hint, $FFD0D4E0);
+    DrawTextCentered(ScreenH - 16, Say(Hint), $FFD0D4E0);
   end;
   if (FState = stReady) and (Length(FNotes) > 0) then
   begin
@@ -1210,40 +1233,93 @@ begin
     end;
 end;
 
-procedure TPlay.DrawNote;
-const
-  L = 80; T = 72; W = 480; H = 232;
+{ the text in lines no longer than Max }
+procedure Wrap(const Text: string; Max: Integer; Lines: TStrings);
 var
-  I, K: Integer;
-  X, Y: Single;
+  Rest: string;
+  Cut: Integer;
 begin
-  FillRect(L - 3, T - 3, W + 6, H + 6, $FFF0C848);
-  FillRect(L, T, W, H, $FF202030);
-  with Notes[FNotes[0]] do
+  Lines.Clear;
+  Rest := Trim(Text);
+  while Length(Rest) > Max do
   begin
-    DrawTextCentered(T + 10, 'NEW', $FF80D0FF);
-    DrawTextCentered(T + 30, Head, $FFF0C848, 2);
-    X := ScreenW div 2;
-    Y := T + 102;
-    if (Art = 'sign') or (Art = 'card') then
-      Trestle(X, Y, 3, False, Art = 'card')
-    else if Art <> '' then
-    begin
-      FillRect(X - 36, Y - 36, 72, 72, $FF5A9048);
-      { the larger drawings at twice size, the small ones at three times }
-      if Size >= 32 then K := 2 else K := 3;
-      Image(Art, Size).Draw(X - Size * K div 2, Y - Size * K div 2, 0, False, 0, K);
-    end
-    else
-    begin
-      { a wall with a way through }
-      FillRect(X - 60, Y - 4, 44, 8, $FF8A6848);
-      FillRect(X + 16, Y - 4, 44, 8, $FF8A6848);
-      FillRect(X - 12, Y - 30, 24, 60, $FF9C8458);
-    end;
-    for I := 0 to High(Body) do DrawTextCentered(T + 146 + I * 18, Body[I]);
+    Cut := Max + 1;
+    while (Cut > 1) and (Rest[Cut] <> ' ') do Dec(Cut);
+    if Cut = 1 then Cut := Max + 1;
+    Lines.Add(TrimRight(Copy(Rest, 1, Cut - 1)));
+    Rest := Trim(Copy(Rest, Cut, Length(Rest)));
   end;
-  DrawTextCentered(T + H - 24, 'space or tap to carry on', $FFA8ACB8);
+  if Rest <> '' then Lines.Add(Rest);
+end;
+
+{ everything new on this level, on one screen: a column, or two when there is much of it }
+procedure TPlay.DrawNote;
+var
+  N, Count, Columns, Rows_, I, K, Wide, L, T, RowH, Top: Integer;
+  X, Y: Single;
+  Text: TStringList;
+begin
+  Count := Min(Length(FNotes), NotesAtOnce);
+  if Count > 4 then Columns := 2 else Columns := 1;
+  Rows_ := (Count + Columns - 1) div Columns;
+  Wide := 632 div Columns;
+  if Columns = 1 then Wide := 520;
+  RowH := 78;
+  Top := (ScreenH - (Rows_ * RowH + 44)) div 2;
+  L := (ScreenW - Columns * Wide) div 2;
+  FillRect(L - 3, Top - 3, Columns * Wide + 6, Rows_ * RowH + 50, $FFF0C848);
+  FillRect(L, Top, Columns * Wide, Rows_ * RowH + 44, $FF202030);
+  DrawTextCentered(Top + 4, 'NEW HERE', $FF80D0FF);
+  Text := TStringList.Create;
+  try
+    for N := 0 to Count - 1 do
+      with Notes[FNotes[N]] do
+      begin
+        T := Top + 22 + (N div Columns) * RowH;
+        X := L + (N mod Columns) * Wide + 28;
+        Y := T + 32;
+        if (Art = 'sign') or (Art = 'card') then
+          Trestle(X, Y, 2, False, Art = 'card')
+        else if Art <> '' then
+        begin
+          FillRect(X - 24, Y - 24, 48, 48, $FF5A9048);
+          if Size >= 32 then
+            Image(Art, Size).Draw(X - 24, Y - 24, 0, False, 0, 1.5)
+          else
+            Image(Art, Size).Draw(X - Size, Y - Size, 0, False, 0, 2);
+        end
+        else
+        begin
+          { a wall with a way through }
+          FillRect(X - 24, Y - 3, 16, 6, $FF8A6848);
+          FillRect(X + 8, Y - 3, 16, 6, $FF8A6848);
+          FillRect(X - 6, Y - 20, 12, 40, $FF9C8458);
+        end;
+        DrawText(X + 32, T, Head, $FFF0C848);
+        Wrap(Say(Body[0] + ' ' + Body[1] + ' ' + Body[2]), (Wide - 68) div 8, Text);
+        K := 0;
+        for I := 0 to Text.Count - 1 do
+        begin
+          DrawText(X + 32, T + 16 + K * 15, Text[I]);
+          Inc(K);
+        end;
+      end;
+  finally
+    Text.Free;
+  end;
+  DrawTextCentered(Top + Rows_ * RowH + 26, Say('space or tap to carry on'), $FFA8ACB8);
+end;
+
+{ names in the on screen buttons, where the engine draws them }
+procedure TPlay.DrawButtonNames;
+var
+  Size: Integer;
+begin
+  if not TouchSeen or not Touch then Exit;
+  Size := ScreenH div 8;
+  if FHasTools then DrawText(ScreenW - Size - 8 + (Size - 32) div 2, ScreenH - Size - 8 + (Size - 16) div 2, 'TOOL');
+  if FLevel.SignCount > 0 then
+    DrawText(ScreenW - Size - 8 + (Size - 32) div 2, ScreenH - 2 * Size - 16 + (Size - 16) div 2, 'SIGN');
 end;
 
 procedure TPlay.DrawRange;
