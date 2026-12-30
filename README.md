@@ -11,6 +11,11 @@ Built on the [mkgame](mkgame) engine (a git submodule), for Linux, Windows and A
 
 ## Playing
 
+Before your first game you choose **easy**, **medium** or **hard**: easy has slower animals and more
+time, hard the reverse. Change it from the level screen. Winning a level unlocks the next. Leave the
+title screen alone to watch a demonstration, or press HELP there. The first time an animal, tool or
+kind of sign turns up, a card says what it does.
+
 Arrows, gamepad or the left half of a touch screen to walk. Space or the right half uses the tool you carry.
 
 Each level has two parts. First **paint** every path before the time runs out; the animals are lazy

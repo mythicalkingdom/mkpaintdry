@@ -16,11 +16,25 @@ const
   CallName: array[0..12] of string = ('meow', 'purr', 'yowl', 'woof', 'bleat', 'munch', 'quack', 'ook',
     'snuffle', 'squeak', 'scrape', 'rumble', 'caw');
 
+const
+  DifficultyName: array[0..2] of string = ('EASY', 'MEDIUM', 'HARD');
+
 type
   TState = (stReady, stPlaying, stInspect, stWon, stLost);
 
+  { one move of the demo: walk to a square, or press a button, or just watch }
+  TDemoMove = (dmWalk, dmWait, dmSign, dmTool);
+
   TPlay = class(TScene)
   private
+    FDemo, FWasMuted: Boolean;      { playing by itself, behind the title screen }
+    FStep: Integer;                 { of the demo's script }
+    FStepTime: Single;
+    FCheat: Boolean;                { started by --level: progress is not saved }
+    FInX, FInY: Integer;            { what the painter is asked to do, by player or script }
+    FInFire, FInAlt: Boolean;
+    FRange, FRangeX, FRangeY: Single;   { showing how far a bait is smelt, seconds left }
+    FNotes: array of Integer;       { posters for things not met before, first one showing }
     FLevel: TLevel;
     FMap: TTileMap;
     FImages: TStringList;           { art name -> TImage, kept from level to level }
@@ -43,9 +57,14 @@ type
     FState: TState;
     FNumber, FLives: Integer;
     FTimeLeft, FWait, FCooldown, FRing, FClock, FRingX, FRingY: Single;
-    FBrush, FPrints, FNoise, FPickUp, FWin, FLose, FClatter: TSound;
+    FBrush, FPrints, FNoise, FPickUp, FWin, FLose, FClatter, FTune: TSound;
     FCalls: array[0..High(CallName)] of TSound;
     FCallWait: array[0..High(CallName)] of Single;   { so that none chatters }
+    procedure Demonstrate(Dt: Single);
+    procedure DrawRange;
+    function Hint: string;
+    procedure FindNotes;
+    procedure DrawNote;
     function Image(const Name: string; Size: Integer = 32): TImage;
     procedure FollowPath(Dt: Single);
     procedure Load;
@@ -70,6 +89,8 @@ type
     procedure Message_(const Head, Line: string);
   public
     constructor Create; override;
+    constructor CreateAt(Level: Integer);
+    constructor CreateDemo;
     procedure Enter; override;
     destructor Destroy; override;
     procedure Update(Dt: Single); override;
@@ -77,7 +98,24 @@ type
     procedure Suspend; override;
   end;
 
+{ how many levels there are, and a level's name ('' when there is none) }
+function LevelCount: Integer;
+function LevelName(N: Integer): string;
+{ the highest level that may be chosen; winning a level opens the next }
+function Unlocked: Integer;
+procedure Unlock(N: Integer);
+{ the level asked for with --level, or 0 }
+function AskedLevel: Integer;
+
+{ 0 easy, 1 medium, 2 hard; -1 while not yet chosen }
+function Difficulty: Integer;
+procedure SetDifficulty(N: Integer);
+
 implementation
+
+const
+  SpeedOf: array[0..2] of Single = (0.75, 1.0, 1.25);   { animals }
+  TimeOf: array[0..2] of Single = (1.3, 1.0, 0.85);     { seconds to paint }
 
 const
   BaitLetter: array[tlMilk..tlBone] of Char = ('m', 'o');
@@ -85,6 +123,95 @@ const
 const
   Bar = 40;           { height of the status bar above the field }
   Lives = 3;
+
+  { the little garden of the demonstration, and what the painter does in it }
+  DemoMap: array[0..19] of string = (
+    '........................................',
+    '........................................',
+    '.......................d................',
+    '........................................',
+    '...T...................x............T...',
+    '............pppppppppppppppp............',
+    '............p......p.......p............',
+    '............p......p.......p............',
+    '............p......p.......p............',
+    '......o....xp......ppppppppp............',
+    '............p......p.......p............',
+    '............p......p.......px....c......',
+    '............p......p.......p............',
+    '............@ppppppppppppppp............',
+    '........................................',
+    '........................................',
+    '.....R............................R.....',
+    '........................................',
+    '........................................',
+    '........................................');
+  Script: array[0..16] of record Move: TDemoMove; C, R: Integer; Seconds: Single; Text: string; end = (
+    (Move: dmWalk; C: 19; R: 13; Seconds: 6.0; Text: 'Walk the paths: the brush drags behind and paints them'),
+    (Move: dmWalk; C: 19; R: 5; Seconds: 6.0; Text: 'At a junction, choose your way'),
+    (Move: dmWalk; C: 12; R: 5; Seconds: 6.0; Text: 'Fresh paint is purple, and dries through blue and teal to yellow'),
+    (Move: dmWalk; C: 12; R: 9; Seconds: 6.0; Text: 'Animals leave prints on wet paint: paint over them again'),
+    (Move: dmSign; C: 0; R: 0; Seconds: 1.0; Text: 'X sets a wet paint sign. Animals cannot pass it.'),
+    (Move: dmWait; C: 0; R: 0; Seconds: 2.5; Text: 'X sets a wet paint sign. Animals cannot pass it.'),
+    (Move: dmSign; C: 0; R: 0; Seconds: 1.0; Text: 'X again picks it up'),
+    (Move: dmWait; C: 0; R: 0; Seconds: 1.0; Text: 'X again picks it up'),
+    (Move: dmWalk; C: 6; R: 9; Seconds: 6.0; Text: 'Go out through an exit to fetch things lying on the grass'),
+    (Move: dmWalk; C: 9; R: 9; Seconds: 6.0; Text: 'You carry one tool at a time'),
+    (Move: dmTool; C: 0; R: 0; Seconds: 1.0; Text: 'Space sets the bone down. The circle shows how far a dog smells it.'),
+    (Move: dmWait; C: 0; R: 0; Seconds: 3.0; Text: 'Space sets the bone down. The circle shows how far a dog smells it.'),
+    (Move: dmWalk; C: 12; R: 9; Seconds: 6.0; Text: 'The dog is busy chewing: back to work'),
+    (Move: dmWalk; C: 12; R: 13; Seconds: 6.0; Text: 'The dog is busy chewing: back to work'),
+    (Move: dmWalk; C: 27; R: 13; Seconds: 6.0; Text: 'Paint every path, then guard it until the last coat is dry'),
+    (Move: dmWalk; C: 27; R: 5; Seconds: 6.0; Text: 'Paint every path, then guard it until the last coat is dry'),
+    (Move: dmWait; C: 0; R: 0; Seconds: 3.0; Text: 'Win a level to unlock the next one'));
+
+function DemoText: string;
+var
+  I: Integer;
+begin
+  Result := 'name Demonstration'#10'time 99'#10'dry 14'#10'lazy 100'#10'signs 2'#10'painter 90'#10 +
+    'cat 34'#10'pause 1'#10'look 1'#10'roam 0'#10'sniff 120'#10'bone 30'#10'dog 55'#10'brush 18'#10'cover 75'#10'map'#10;
+  for I := 0 to High(DemoMap) do Result := Result + DemoMap[I] + #10;
+end;
+
+procedure Disc(X, Y, Radius: Single; C: TColor); forward;
+procedure Trestle(X, Y: Single; Size: Integer; Faded: Boolean; Card: Boolean = False; Health: Single = 1); forward;
+
+const
+  { shown once each, the first time the thing turns up }
+  Notes: array[0..15] of record Key, Art: string; Size: Integer; Head: string; Body: array[0..2] of string; end = (
+    (Key: 'exits'; Art: ''; Size: 0; Head: 'EXITS';
+      Body: ('The wall has openings. Animals come and go', 'by them, and you can go out on the grass too.', '')),
+    (Key: 'signs'; Art: 'sign'; Size: 0; Head: 'WET PAINT SIGNS';
+      Body: ('Press X to set one down: animals cannot pass.', 'Press X beside it to pick it up.', 'Set at an exit, it shuts the exit.')),
+    (Key: 'card'; Art: 'card'; Size: 0; Head: 'CARDBOARD SIGNS';
+      Body: ('These sag, fall apart and are then gone.', 'Pick one up before it goes, and set it', 'again to make it good.')),
+    (Key: 'cat-grey'; Art: 'cat-grey'; Size: 20; Head: 'THE GREY CAT';
+      Body: ('Follows you about. Walk into it to shoo it.', 'Cats sit often, and point before setting off.', '')),
+    (Key: 'cat'; Art: 'cat'; Size: 20; Head: 'THE GINGER CAT';
+      Body: ('Heads for your wettest paint.', 'Walk into it to shoo it, or shoo it into', 'a sign to trap it for a moment.')),
+    (Key: 'dog'; Art: 'dog'; Size: 24; Head: 'THE DOG';
+      Body: ('Loves you and follows you. It cannot be', 'pushed. Signs stop it, and cats avoid it.', 'It makes a play bow before it sets off.')),
+    (Key: 'goat'; Art: 'goat'; Size: 20; Head: 'THE GOAT';
+      Body: ('Eats wet paint signs!', 'Walk into it to push it away from them.', '')),
+    (Key: 'duck'; Art: 'duck'; Size: 20; Head: 'DUCKS';
+      Body: ('The ducklings walk exactly where mother', 'has walked. Push her to move them all.', '')),
+    (Key: 'monkey'; Art: 'monkey'; Size: 20; Head: 'THE MONKEY';
+      Body: ('Climbs the outer wall. Push it beside the', 'wall to tip it over. You cannot follow:', 'go round by an exit.')),
+    (Key: 'hedgehog'; Art: 'hedgehog'; Size: 20; Head: 'THE HEDGEHOG';
+      Body: ('Slow, but cannot be pushed and leaves a', 'wide smear. Noise makes it curl up.', '')),
+    (Key: 'mole'; Art: 'mole'; Size: 20; Head: 'THE MOLE';
+      Body: ('Watch for a stirring mound of earth.', 'Stand on it before the mole pops up!', '')),
+    (Key: 'gnome'; Art: 'gnome'; Size: 20; Head: 'THE GARDEN GNOME';
+      Body: ('Moves only while you walk away from it.', 'Signs stop it.', '')),
+    (Key: 'bird'; Art: 'bird'; Size: 32; Head: 'THE BIRD';
+      Body: ('Flies over walls and signs and leaves', 'messes. Only noise will scare it off.', '')),
+    (Key: 'noisemaker'; Art: 'noisemaker'; Size: 32; Head: 'THE NOISEMAKER';
+      Body: ('Walk over it to take it. Space rattles it,', 'scaring the bird and curling the hedgehog.', 'It needs a moment to recharge.')),
+    (Key: 'milk'; Art: 'milk'; Size: 20; Head: 'A SAUCER OF MILK';
+      Body: ('Take it, then press Space to set it down.', 'Cats that smell it come to drink.', 'The circle shows how far they smell it.')),
+    (Key: 'bone'; Art: 'bone'; Size: 20; Head: 'A BONE';
+      Body: ('Take it, then press Space to set it down.', 'A dog that smells it comes to chew.', 'The circle shows how far it smells.')));
 
 { the text of levelN.txt, '' when there is none }
 function LevelText(N: Integer): string;
@@ -100,33 +227,87 @@ begin
 end;
 
 { --level 3 (or --level=3) on the command line starts there, for trying a level out }
-function FirstLevel: Integer;
+function AskedLevel: Integer;
 var
   I: Integer;
   S: string;
 begin
-  Result := 1;
+  Result := 0;
   for I := 1 to ParamCount do
   begin
     S := ParamStr(I);
-    if (S = '--level') and (I < ParamCount) then Result := StrToIntDef(ParamStr(I + 1), 1)
-    else if Copy(S, 1, 8) = '--level=' then Result := StrToIntDef(Copy(S, 9, 9), 1);
+    if (S = '--level') and (I < ParamCount) then Result := StrToIntDef(ParamStr(I + 1), 0)
+    else if Copy(S, 1, 8) = '--level=' then Result := StrToIntDef(Copy(S, 9, 9), 0);
   end;
-  if LevelText(Result) = '' then
+  if (Result <> 0) and (LevelText(Result) = '') then
   begin
-    WriteLn('no level ', Result, ': starting at 1');
-    Result := 1;
+    WriteLn('no level ', Result);
+    Result := 0;
   end;
 end;
 
-constructor TPlay.Create;
+function LevelCount: Integer;
+const
+  Known: Integer = 0;     { counted once: it is asked for every frame }
+begin
+  if Known = 0 then
+    while LevelText(Known + 1) <> '' do Inc(Known);
+  Result := Known;
+end;
+
+function LevelName(N: Integer): string;
 var
+  L: TStringList;
   I: Integer;
 begin
+  Result := '';
+  L := TStringList.Create;
+  L.Text := LevelText(N);
+  for I := 0 to L.Count - 1 do
+    if Copy(L[I], 1, 5) = 'name ' then Result := Trim(Copy(L[I], 6, 80));
+  L.Free;
+end;
+
+function Unlocked: Integer;
+begin
+  Result := Max(1, StoreInt('unlocked', 1));
+end;
+
+procedure Unlock(N: Integer);
+begin
+  if N > Unlocked then SetStoreInt('unlocked', N);
+end;
+
+function Difficulty: Integer;
+begin
+  Result := Min(2, StoreInt('difficulty', -1));
+end;
+
+procedure SetDifficulty(N: Integer);
+begin
+  SetStoreInt('difficulty', N);
+end;
+
+constructor TPlay.Create;
+begin
   inherited;
-  FNumber := FirstLevel;
+  FNumber := 1;
   TouchAlt := True;     { upper right of a touch screen: signs }
   FLives := Lives;
+end;
+
+constructor TPlay.CreateAt(Level: Integer);
+begin
+  Create;
+  FNumber := Level;
+  FCheat := AskedLevel > 0;
+end;
+
+constructor TPlay.CreateDemo;
+begin
+  Create;
+  FDemo := True;
+  Touch := False;
 end;
 
 function TPlay.Image(const Name: string; Size: Integer): TImage;
@@ -151,6 +332,7 @@ begin
   FWin := TSound.Tone(400, 900, 600, wvSquare, 0.1);
   FLose := TSound.Tone(400, 60, 600, wvTriangle, 0.3);
   FClatter := TSound.Load('snd-clatter.wav');
+  FTune := TSound.Load('snd-won.wav');
   for I := 0 to High(CallName) do FCalls[I] := TSound.Load('snd-' + CallName[I] + '.wav');
   SetLength(FTexels, PCols * PRows);
   FWall := SDL_CreateTexture(Renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
@@ -158,6 +340,12 @@ begin
   if FWall = nil then raise Exception.Create('paint texture: ' + StrPas(SDL_GetError));
   SDL_SetTextureBlendMode(FWall, SDL_BLENDMODE_BLEND);
   SDL_SetTextureScaleMode(FWall, SDL_SCALEMODE_NEAREST);
+  if FDemo then
+  begin
+    FWasMuted := Muted;
+    Muted := True;
+    RandSeed := 7;      { the same show every time }
+  end;
   Load;
 end;
 
@@ -165,6 +353,11 @@ destructor TPlay.Destroy;
 var
   I: Integer;
 begin
+  if FDemo then
+  begin
+    Muted := FWasMuted;
+    Randomize;
+  end;
   Unload;
   if FWall <> nil then SDL_DestroyTexture(FWall);
   if FBarriers <> nil then SDL_DestroyTexture(FBarriers);
@@ -172,6 +365,7 @@ begin
     for I := 0 to FImages.Count - 1 do FImages.Objects[I].Free;
   FImages.Free;
   FClatter.Free;
+  FTune.Free;
   FBrush.Free; FPrints.Free; FNoise.Free; FPickUp.Free; FWin.Free; FLose.Free;
   for I := 0 to High(CallName) do FCalls[I].Free;
   inherited;
@@ -190,7 +384,15 @@ var
   Pest: TPestClass;
 begin
   Unload;
-  FLevel := TLevel.Parse(LevelText(FNumber));
+  if FDemo then FLevel := TLevel.Parse(DemoText) else FLevel := TLevel.Parse(LevelText(FNumber));
+  FRange := 0;
+  FStep := 0; FStepTime := 0;
+  { the level files are medium }
+  if not FDemo then
+    case Difficulty of
+      0: FLevel.Harden(SpeedOf[0], TimeOf[0]);
+      2: FLevel.Harden(SpeedOf[2], TimeOf[2]);
+    end;
   FMap := TTileMap.Create(FLevel.Ground, Cell);
   FMap.SetImage('.', Image('grass', Cell));
   { grass everywhere; the scenery is drawn over it as shapes of its own }
@@ -231,11 +433,12 @@ begin
   for C := 0 to Cols - 1 do
     for R := 0 to Rows - 1 do
       if FLevel.PartOf(C, R) >= 0 then Lowest := Max(Lowest, R);
-  FTrayY := Min(ScreenH - 18, (Lowest + 2) * Cell + Bar + 18);
+  FTrayY := Min(ScreenH - 31, (Lowest + 2) * Cell + Bar + 18);
   FTimeLeft := FLevel.TimeLimit;
   FCooldown := 0; FRing := 0;
   FState := stReady;
   FWait := 0.5;
+  FindNotes;
 end;
 
 procedure TPlay.MakeBarriers;
@@ -263,6 +466,8 @@ begin
   begin
     { set it down where he stands; whoever likes it will find it }
     FLevel.PutBait(BaitLetter[FTool], FPainter.X, FPainter.Y, FHomeX, FHomeY);
+    FRange := 2.5;
+    FRangeX := FPainter.X; FRangeY := FPainter.Y;
     FTool := tlNone;
     FBaitArmed := False;
     FPickUp.Play;
@@ -391,7 +596,7 @@ var
   X, Y: Single;
 begin
   X := FPainter.X; Y := FPainter.Y;
-  FLevel.Walk(X, Y, FLaneX, FLaneY, FOut, Sign(AxisX), Sign(AxisY), FLevel.PainterSpeed * Dt);
+  FLevel.Walk(X, Y, FLaneX, FLaneY, FOut, FInX, FInY, FLevel.PainterSpeed * Dt);
   FPainter.X := X; FPainter.Y := Y;
 end;
 
@@ -411,7 +616,7 @@ begin
   for I := 0 to High(FCallWait) do
     if FCallWait[I] > 0 then FCallWait[I] := FCallWait[I] - Dt;
 
-  DX := AxisX;
+  DX := FInX;
   OldX := FPainter.X; OldY := FPainter.Y;
   FollowPath(Dt);
   if DX < 0 then FPainter.FlipX := True;
@@ -434,8 +639,8 @@ begin
     FPainter.Frame := 0;
 
   Tools(Dt);
-  if Pressed(btFire) then UseTool;
-  if Pressed(btAlt) then UseSign;
+  if FInFire then UseTool;
+  if FInAlt then UseSign;
 
   for I := 0 to FSprites.Count - 1 do
     if FSprites[I] is TPest then
@@ -453,6 +658,8 @@ begin
       Speak(Pest);
     end;
 
+  if FDemo then Exit;     { nothing is won or lost in the show }
+
   if not FLevel.Guarding and (FLevel.PartsPainted = FLevel.Parts) then
   begin
     { all painted: a breath, then guard it }
@@ -466,7 +673,8 @@ begin
   begin
     FState := stWon;
     FWait := 1;
-    FWin.Play;
+    if not FCheat then Unlock(Min(FNumber + 1, LevelCount));
+    FTune.Play;
   end
   { time up: it fails unless it would pass, in which case the last wet bits are waited for }
   else if (FTimeLeft <= 0) and not FLevel.Clean then
@@ -483,16 +691,41 @@ procedure TPlay.Update(Dt: Single);
 var
   Go: Boolean;
 begin
-  if Pressed(btStart) then PushScene(TPauseScene.Create);
   FClock := FClock + Dt;
   if FRing > 0 then FRing := FRing - Dt;
+  if FRange > 0 then FRange := FRange - Dt;
+  if FDemo then
+  begin
+    { any touch of the controls ends the show }
+    if Pressed(btFire) or Pressed(btStart) or Pressed(btAlt) or Pressed(btLeft) or Pressed(btRight) or
+      Pressed(btUp) or Pressed(btDown) or PointerPressed then PopScene
+    else
+      Demonstrate(Dt);
+    Exit;
+  end;
+  if Pressed(btStart) then PushScene(TPauseScene.Create);
   if FWait > 0 then FWait := FWait - Dt;
   Go := (FWait <= 0) and (Pressed(btFire) or PointerPressed);
   case FState of
     stReady:
-      if Go or ((FWait <= 0) and ((AxisX <> 0) or (AxisY <> 0))) then FState := stPlaying;
+      if Length(FNotes) > 0 then
+      begin
+        if Go then
+        begin
+          if not FCheat then SetStoreInt('seen-' + Notes[FNotes[0]].Key, 1);
+          Delete(FNotes, 0, 1);
+          FWait := 0.5;
+        end;
+      end
+      else if Go or ((FWait <= 0) and ((AxisX <> 0) or (AxisY <> 0))) then FState := stPlaying;
     stPlaying:
-      Play_(Dt);
+      begin
+        FInX := Sign(AxisX);
+        FInY := Sign(AxisY);
+        FInFire := Pressed(btFire);
+        FInAlt := Pressed(btAlt);
+        Play_(Dt);
+      end;
     stInspect:
       if FWait <= 0 then FState := stPlaying;
     stWon:
@@ -591,6 +824,7 @@ begin
   { a brush that is above the painter on screen goes underneath }
   if FDirY > 0 then DrawBrush;
   DrawSigns;
+  DrawRange;
   FSprites.Draw;
   DrawStars;
   if FDirY <= 0 then DrawBrush;
@@ -690,7 +924,7 @@ begin
 end;
 
 { a little yellow trestle with red stripes, standing at (X, Y); faded for an empty place }
-procedure Trestle(X, Y: Single; Size: Integer; Faded: Boolean; Card: Boolean = False; Health: Single = 1);
+procedure Trestle(X, Y: Single; Size: Integer; Faded: Boolean; Card: Boolean; Health: Single);
 var
   K, Sag: Integer;
   Wood, Rim, Board, Stripe: TColor;
@@ -841,6 +1075,8 @@ begin
   FillRect(0, 0, ScreenW, Bar, $FF202030);
   DrawText(8, 4, FLevel.Name);
   DrawText(8, 22, 'LIVES ' + IntToStr(FLives), $FFA8ACB8);
+  if not FDemo and (Difficulty <> 1) and (Difficulty >= 0) then
+    DrawText(80, 22, DifficultyName[Difficulty], $FF80D0FF);
   { the colours a coat goes through }
   DrawText(152, 4, 'wet', $FFA8ACB8);
   DrawText(208, 4, 'dry', $FFA8ACB8);
@@ -892,6 +1128,24 @@ begin
   CamY := -Bar;
   DrawField;
   DrawStatus;
+  if FDemo then
+  begin
+    { what is being shown, under the bar }
+    FillRect(0, Bar, ScreenW, 36, $D0181820);
+    DrawTextCentered(Bar + 2, Script[Min(FStep, High(Script))].Text, $FFF0C848);
+    DrawTextCentered(Bar + 19, 'press or tap to leave the demonstration', $FFA8ACB8);
+    Exit;
+  end;
+  if FState in [stPlaying, stInspect] then
+  begin
+    FillRect(0, ScreenH - 16, ScreenW, 16, $B0181820);
+    DrawTextCentered(ScreenH - 16, Hint, $FFD0D4E0);
+  end;
+  if (FState = stReady) and (Length(FNotes) > 0) then
+  begin
+    DrawNote;
+    Exit;
+  end;
   case FState of
     stReady:
       if (FLevel.SignCount > 0) and (FLevel.SignLife > 0) then
@@ -910,8 +1164,197 @@ begin
   end;
 end;
 
+{ what this level has that has not been explained yet }
+procedure TPlay.FindNotes;
+var
+  I, J: Integer;
+
+  function Here(const Key: string): Boolean;
+  var
+    I: Integer;
+    Want: Char;
+  begin
+    if Key = 'exits' then Exit(Length(FLevel.Gates) > 0);
+    if Key = 'signs' then Exit(FLevel.SignCount > 0);
+    if Key = 'card' then Exit((FLevel.SignCount > 0) and (FLevel.SignLife > 0));
+    case Key of
+      'cat': Want := 'c';
+      'cat-grey': Want := 'g';
+      'dog': Want := 'd';
+      'goat': Want := 'a';
+      'duck': Want := 'k';
+      'monkey': Want := 'y';
+      'hedgehog': Want := 'h';
+      'mole': Want := 'e';
+      'gnome': Want := 'z';
+      'bird': Want := 'b';
+      'noisemaker': Want := 'n';
+      'milk': Want := 'm';
+      'bone': Want := 'o';
+    else Exit(False);
+    end;
+    for I := 0 to High(FLevel.Spawns) do
+      if FLevel.Spawns[I].Kind = Want then Exit(True);
+    Result := False;
+  end;
+
+begin
+  SetLength(FNotes, 0);
+  if FDemo then Exit;
+  for I := 0 to High(Notes) do
+    if Here(Notes[I].Key) and (StoreInt('seen-' + Notes[I].Key, 0) = 0) then
+    begin
+      J := Length(FNotes);
+      SetLength(FNotes, J + 1);
+      FNotes[J] := I;
+    end;
+end;
+
+procedure TPlay.DrawNote;
+const
+  L = 80; T = 72; W = 480; H = 232;
+var
+  I, K: Integer;
+  X, Y: Single;
+begin
+  FillRect(L - 3, T - 3, W + 6, H + 6, $FFF0C848);
+  FillRect(L, T, W, H, $FF202030);
+  with Notes[FNotes[0]] do
+  begin
+    DrawTextCentered(T + 10, 'NEW', $FF80D0FF);
+    DrawTextCentered(T + 30, Head, $FFF0C848, 2);
+    X := ScreenW div 2;
+    Y := T + 102;
+    if (Art = 'sign') or (Art = 'card') then
+      Trestle(X, Y, 3, False, Art = 'card')
+    else if Art <> '' then
+    begin
+      FillRect(X - 36, Y - 36, 72, 72, $FF5A9048);
+      { the larger drawings at twice size, the small ones at three times }
+      if Size >= 32 then K := 2 else K := 3;
+      Image(Art, Size).Draw(X - Size * K div 2, Y - Size * K div 2, 0, False, 0, K);
+    end
+    else
+    begin
+      { a wall with a way through }
+      FillRect(X - 60, Y - 4, 44, 8, $FF8A6848);
+      FillRect(X + 16, Y - 4, 44, 8, $FF8A6848);
+      FillRect(X - 12, Y - 30, 24, 60, $FF9C8458);
+    end;
+    for I := 0 to High(Body) do DrawTextCentered(T + 146 + I * 18, Body[I]);
+  end;
+  DrawTextCentered(T + H - 24, 'space or tap to carry on', $FFA8ACB8);
+end;
+
+procedure TPlay.DrawRange;
+var
+  I: Integer;
+  A, R: Single;
+  Fade: LongWord;
+begin
+  if FRange <= 0 then Exit;
+  R := FLevel.Sniff;
+  Fade := Round(255 * Min(1, FRange));
+  Disc(FRangeX, FRangeY + Bar, R, ((Fade div 7) shl 24) or $00FFFFFF);
+  for I := 0 to 179 do
+  begin
+    A := I * Pi / 90 + FClock / 3;
+    if I mod 3 < 2 then
+      FillRect(FRangeX + R * Cos(A) - 1, FRangeY + Bar + R * Sin(A) - 1, 3, 3, (Fade shl 24) or $00FFF0C8);
+  end;
+end;
+
+{ one short line about what can be done here, or else about who is about, in turn }
+function TPlay.Hint: string;
+var
+  Tips: TStringList;
+  I, MC, MR: Integer;
+
+  procedure Tip(const T: string);
+  begin
+    if Tips.IndexOf(T) < 0 then Tips.Add(T);
+  end;
+
+begin
+  if FLevel.NearestSign(FPainter.X, FPainter.Y, 12) >= 0 then Exit('X: pick up the sign');
+  if FSignsHeld > 0 then
+    for I := 0 to High(FLevel.Gates) do
+    begin
+      MC := FLevel.Gates[I].C; MR := FLevel.Gates[I].R;
+      if MR = FLevel.CourseT - 1 then Inc(MR) else if MR = FLevel.CourseB + 1 then Dec(MR)
+      else if MC = FLevel.CourseL - 1 then Inc(MC) else Dec(MC);
+      if Hypot(FPainter.X - (MC * Cell + Cell / 2), FPainter.Y - (MR * Cell + Cell / 2)) <= 6 then
+        Exit('X: put a sign across this exit');
+    end;
+  case FTool of
+    tlMilk: Exit('Space: set the milk down. Cats that smell it come to drink.');
+    tlBone: Exit('Space: set the bone down. A dog that smells it comes to chew.');
+    tlNoisemaker: Exit('Space: rattle. It sends off the bird and curls up a hedgehog.');
+  end;
+
+  Tips := TStringList.Create;
+  try
+    if FLevel.Guarding then Tip('Guard it: paint over any prints and wait for every coat to dry')
+    else Tip('Paint every path before the time runs out');
+    for I := 0 to FSprites.Count - 1 do
+      if FSprites[I] is TDog then Tip('The dog cannot be pushed. A bone keeps it busy.')
+      else if FSprites[I] is TGoat then Tip('The goat eats signs. Push it away from them.')
+      else if FSprites[I] is TDuck then Tip('Ducklings follow their mother: push her to move them all')
+      else if FSprites[I] is TMonkey then Tip('Push the monkey over the wall; you go round by an exit')
+      else if FSprites[I] is THedgehog then Tip('The hedgehog cannot be pushed. Noise curls it up.')
+      else if FSprites[I] is TGnome then Tip('The gnome moves only while you walk away from it')
+      else if FSprites[I] is TMole then Tip('A stirring mound is a mole: stand on it!')
+      else if FSprites[I] is TBird then Tip('Only the noisemaker scares off the bird')
+      else if FSprites[I] is TGingerCat then Tip('The ginger cat goes for wet paint. Walk into it to shoo it.')
+      else if FSprites[I] is TCat then Tip('The grey cat follows you. Walk into it to shoo it.');
+    if FLevel.SignCount > 0 then Tip('X: set a sign to block a path or shut an exit');
+    if Length(FLevel.Gates) > 0 then Tip('You can walk out through the exits onto the grass');
+    Result := Tips[Trunc(FClock / 5) mod Tips.Count];
+  finally
+    Tips.Free;
+  end;
+end;
+
+procedure TPlay.Demonstrate(Dt: Single);
+var
+  TX, TY: Single;
+  Done: Boolean;
+begin
+  if FStep > High(Script) then
+  begin
+    PopScene;
+    Exit;
+  end;
+  FState := stPlaying;
+  FInX := 0; FInY := 0; FInFire := False; FInAlt := False;
+  FStepTime := FStepTime + Dt;
+  with Script[FStep] do
+  begin
+    Done := FStepTime >= Seconds;
+    case Move of
+      dmWalk:
+        begin
+          TX := C * Cell + Cell / 2;
+          TY := R * Cell + Cell / 2;
+          if Abs(TX - FPainter.X) > 2.5 then FInX := Sign(TX - FPainter.X);
+          if Abs(TY - FPainter.Y) > 2.5 then FInY := Sign(TY - FPainter.Y);
+          if (FInX = 0) and (FInY = 0) then Done := True;
+        end;
+      dmSign: begin FInAlt := True; Done := True; end;
+      dmTool: begin FInFire := True; Done := True; end;
+    end;
+  end;
+  Play_(Dt);
+  if Done then
+  begin
+    Inc(FStep);
+    FStepTime := 0;
+  end;
+end;
+
 procedure TPlay.Suspend;
 begin
+  if FDemo then Exit;
   if FState = stPlaying then PushScene(TPauseScene.Create);
 end;
 

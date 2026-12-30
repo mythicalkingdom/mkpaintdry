@@ -223,3 +223,29 @@ save("rumble", mix(grains(800, 120, (220, 320, 200), 140, peak=.5, seed=9),
 # a cardboard sign giving up
 save("clatter", grains(260, 260, (1100, 600), 500, peak=.6, seed=11, swell=False),
      hiss(130, (260, 140), 120, peak=.5, attack=.03, release=.7, seed=12))
+
+
+def note(midi, ms, peak=0.3, pulse=0.5):
+    """one note of a tune: a softened square wave that dies away (None is a rest)"""
+    n = int(RATE * ms / 1000)
+    if midi is None:
+        return [0.0] * n
+    hz = 440 * 2 ** ((midi - 69) / 12)
+    out, phase, soft = [], 0.0, 0.0
+    for i in range(n):
+        t = i / n
+        phase = (phase + hz * (1 + .006 * math.sin(2 * math.pi * 6 * i / RATE) * t) / RATE) % 1
+        soft += .35 * ((1.0 if phase < pulse else -1.0) - soft)
+        out.append(soft * peak * envelope(t, .03, .3) * (1 - .4 * t))
+    return out
+
+
+def part(notes, **how):
+    return [s for midi, ms in notes for s in note(midi, ms, **how)]
+
+
+# a level won: a skip up, a little turn, and home
+save("won", mix(
+    part([(67, 110), (72, 110), (76, 110), (79, 220), (76, 110), (77, 110), (81, 110), (79, 110), (83, 110),
+          (84, 520)], pulse=.5),
+    part([(48, 330), (55, 220), (52, 110), (53, 220), (55, 220), (48, 520)], peak=.2, pulse=.25)))

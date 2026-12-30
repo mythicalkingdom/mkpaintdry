@@ -136,6 +136,7 @@ type
     procedure DropSign(I: Integer);
     function AgeSigns(Dt: Single): Integer;                   { how many fell apart }
     function Smear(PX, PY, Long, Wide: Single): Boolean;      { a broad dirty mark on wet paint }
+    procedure Harden(Speeds, Time: Single);   { scale the animals' pace and the clock }
     procedure PutBait(Kind: Char; PX, PY, HX, HY: Single);
     function NearestBait(Kind: Char; PX, PY: Single): Integer;    { within sniffing, -1 none }
     function TakeBait(PX, PY: Single; out Kind: Char; out HX, HY: Single): Boolean;   { picked up again }
@@ -739,6 +740,14 @@ begin
   Signs[High(Signs)].MY := Y * Grain;
   Signs[High(Signs)].Left := SignLife;
   Close(X, Y, 1);
+end;
+
+procedure TLevel.Harden(Speeds, Time: Single);
+begin
+  CatSpeed := CatSpeed * Speeds;
+  BirdSpeed := BirdSpeed * Speeds;
+  DogSpeed := DogSpeed * Speeds;
+  TimeLimit := Round(TimeLimit * Time);
 end;
 
 procedure TLevel.PutBait(Kind: Char; PX, PY, HX, HY: Single);

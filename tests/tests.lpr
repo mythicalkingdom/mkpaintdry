@@ -309,6 +309,7 @@ begin
     WriteLn(Format('level %d: the bot paints it in %.1f of %.0f s; then up to %.0f s of guarding',
       [N, Took, L.TimeLimit, L.DryTime]));
     Check(Took < L.TimeLimit * 0.8, Format('level %d: enough time, with a margin for the animals', [N]));
+    Check(Took < Round(L.TimeLimit * 0.85) * 0.95, Format('level %d: still enough on hard', [N]));
     L.StartGuard;
     L.Dry(L.WetFor + 0.01);
     Check(L.Done, Format('level %d: left alone, it all dries', [N]));
