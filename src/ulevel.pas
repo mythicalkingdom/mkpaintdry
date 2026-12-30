@@ -98,6 +98,7 @@ type
     CourseL, CourseT, CourseR, CourseB: Integer;
     Gates: array of record C, R: Integer; end;
     PainterSpeed, CatSpeed, BirdSpeed, DogSpeed: Single;   { pixels a second }
+    Shadow: Integer;               { how often in 100 the bird means to hang over the painter }
     BrushWide: Integer;       { across the round brush head, pixels }
     Cover: Integer;           { percent of a square that must be painted for it to count }
     Ground: array[0..Rows - 1] of string;   { '.' and scenery }
@@ -224,6 +225,7 @@ begin
     MilkTime := 8;
     BoneTime := 8;
     DogSpeed := 45;
+  Shadow := 70;
     CatWalk := 1;
     CatPause := 4;
     CatLook := 3;
@@ -263,6 +265,7 @@ begin
         else if Key = 'milk' then MilkTime := StrToInt(Value)
         else if Key = 'bone' then BoneTime := StrToInt(Value)
         else if Key = 'dog' then DogSpeed := StrToInt(Value)
+        else if Key = 'shadow' then Shadow := StrToInt(Value)
         else if Key = 'trapped' then TrapTime := StrToInt(Value)
         else if Key = 'painter' then PainterSpeed := StrToInt(Value)
         else if Key = 'cat' then CatSpeed := StrToInt(Value)

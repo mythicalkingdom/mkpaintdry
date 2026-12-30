@@ -208,7 +208,7 @@ const
     (Key: 'gnome'; Art: 'gnome'; Size: 20; Head: 'THE GARDEN GNOME';
       Body: ('Moves only while you walk away from it.', 'Signs stop it.', '')),
     (Key: 'bird'; Art: 'bird'; Size: 32; Head: 'THE BIRD';
-      Body: ('Flies over walls and signs and leaves', 'messes. Only noise will scare it off.', '')),
+      Body: ('Flies over everything and leaves messes.', 'It likes to hang over you, so lead it off', 'your wet paint. Noise scares it away.')),
     (Key: 'noisemaker'; Art: 'noisemaker'; Size: 32; Head: 'THE NOISEMAKER';
       Body: ('Walk over it to take it. Space rattles it,', 'scaring the bird and curling the hedgehog.', 'It needs a moment to recharge.')),
     (Key: 'milk'; Art: 'milk'; Size: 20; Head: 'A SAUCER OF MILK';
@@ -1380,7 +1380,7 @@ begin
       else if FSprites[I] is THedgehog then Tip('The hedgehog cannot be pushed. Noise curls it up.')
       else if FSprites[I] is TGnome then Tip('The gnome moves only while you walk away from it')
       else if FSprites[I] is TMole then Tip('A stirring mound is a mole: stand on it!')
-      else if FSprites[I] is TBird then Tip('Only the noisemaker scares off the bird')
+      else if FSprites[I] is TBird then Tip('The bird likes to hang over you: lead it off your wet paint')
       else if FSprites[I] is TGingerCat then Tip('The ginger cat goes for wet paint. Walk into it to shoo it.')
       else if FSprites[I] is TCat then Tip('The grey cat follows you. Walk into it to shoo it.');
     if FLevel.SignCount > 0 then Tip('X: set a sign to block a path or shut an exit');

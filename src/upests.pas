@@ -254,7 +254,11 @@ type
   TBird = class(TPest)
   private
     FGoX, FGoY, FWait, FAway: Single;
+    FShadow: Boolean;              { keeping over the painter, for now }
+    FOffX, FOffY: Single;          { where by the painter's head it hangs }
+    FPatience: Single;             { before it thinks again, mess or no mess }
     procedure Choose;
+    procedure Fancy;
   public
     constructor Spawn(ALevel: TLevel; AImage: TImage; C, R: Integer); override;
     class function Letter: Char; override;
@@ -1506,7 +1510,15 @@ begin
   inherited;
   Layer := 1;       { over everything on the ground }
   FWait := 6;
+  Fancy;
   Choose;
+end;
+
+{ what it has a mind to do until its next mess: mostly, hang over the painter }
+procedure TBird.Fancy;
+begin
+  FShadow := Random(100) < Level.Shadow;
+  FPatience := 7;
 end;
 
 class function TBird.Letter: Char;
@@ -1524,6 +1536,9 @@ procedure TBird.Choose;
 var
   C, R, N: Integer;
 begin
+  { not quite on top of him: a little to one side or the other, mostly above }
+  FOffX := Random(49) - 24;
+  FOffY := Random(33) - 24;
   C := Random(Cols);
   R := Random(Rows);
   if Random < 0.6 then
@@ -1545,14 +1560,24 @@ begin
   Age := Age + Dt;
   Frame := Trunc(Age * 7) and 1;
   if FWait > 0 then FWait := FWait - Dt;
+  { leading it over bare ground does not hold it for ever }
+  FPatience := FPatience - Dt;
+  if FPatience <= 0 then Fancy;
   if FAway > 0 then
   begin
     FAway := FAway - Dt;
     if FAway <= 0 then
     begin
+      Fancy;
       Choose;
       Cry := 'caw';   { back again }
     end;
+  end;
+  { it follows as he moves, so he can lead it about }
+  if FShadow and (FAway <= 0) and (PainterX > 0) then
+  begin
+    FGoX := PainterX + FOffX;
+    FGoY := PainterY + FOffY;
   end;
   DX := FGoX - X;
   DY := FGoY - Y;
@@ -1570,7 +1595,11 @@ begin
     begin
       Result := Level.Mess(X, Y);
       if Result then Cry := 'caw';
-      if Result then FWait := 5 / Max(Level.Pace, 0.1);
+      if Result then
+      begin
+        FWait := 8 / Max(Level.Pace, 0.1);
+        Fancy;
+      end;
     end;
     Choose;
   end;

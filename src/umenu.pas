@@ -290,7 +290,7 @@ const
     (Page: 5; Art: ''; Size: 0; Text: ''),
     (Page: 5; Art: 'gnome'; Size: 20; Text: 'GARDEN GNOME moves only while you walk away from it.'),
     (Page: 5; Art: ''; Size: 0; Text: ''),
-    (Page: 5; Art: 'bird'; Size: 32; Text: 'BIRD flies over everything and leaves messes.'),
+    (Page: 5; Art: 'bird'; Size: 32; Text: 'BIRD flies over all and likes to hang over you. Lead it away.'),
     (Page: 5; Art: ''; Size: 0; Text: ''));
 
 constructor THelp.Create;
