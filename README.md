@@ -7,6 +7,7 @@ Built on the [mkgame](mkgame) engine (a git submodule), for Linux, Windows and A
     mkgame/tools/build.sh . run            # desktop
     mkgame/tools/build.sh . install        # Android: build, install and start
     mkgame/tools/build.sh . windows        # Windows zip, cross-compiled from Linux
+    tools/windows-installer.sh             # Windows installer (needs Inno Setup under wine)
 
 ## Playing
 
