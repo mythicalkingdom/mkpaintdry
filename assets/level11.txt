@@ -5,6 +5,7 @@ dry 20
 touchup 6
 lazy 50
 signs 2
+signlife 12
 recharge 8
 painter 120
 cat 20

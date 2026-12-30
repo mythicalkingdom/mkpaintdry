@@ -1,33 +1,126 @@
 #!/usr/bin/env python3
 """Make the animals' calls as WAV files in assets/ (22050 Hz, mono, 16 bit).
-Record real ones over them if you like; running this again replaces them."""
+
+The voices work like a cartoon throat: a buzz at the voice's pitch, rung through three moving
+"mouth" resonances, so that a meow really goes mee-ow and a monkey goes oo-oo-ah-ah.  The other
+noises are built from pulses and grains.  Record real ones over them if you like; running this
+again replaces them."""
 import math, os, random, struct
 
 RATE = 22050
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
 
 
-def note(ms, pitch, vol=0.3, harm=(1.0,), noise=0.0, trem=0.0, attack=0.15, seed=1):
-    """pitch: points in Hz, slid through in turn.  harm: strength of each overtone.
-    noise: share of hiss.  trem: wobble in volume, Hz."""
+def at(points, t):
+    """the value t (0..1) of the way through evenly spaced points"""
+    if not isinstance(points, (tuple, list)):
+        return points
+    if len(points) == 1:
+        return points[0]
+    k = t * (len(points) - 1)
+    j = min(int(k), len(points) - 2)
+    return points[j] + (points[j + 1] - points[j]) * (k - j)
+
+
+class Ring:
+    """one resonance, retuned as it goes"""
+    def __init__(self):
+        self.y1 = self.y2 = 0.0
+
+    def __call__(self, x, freq, width):
+        c = -math.exp(-2 * math.pi * width / RATE)
+        b = 2 * math.exp(-math.pi * width / RATE) * math.cos(2 * math.pi * freq / RATE)
+        y = (1 - b - c) * x + b * self.y1 + c * self.y2
+        self.y1, self.y2 = y, self.y1
+        return y
+
+
+def envelope(t, attack, release):
+    return max(0.0, min(1.0, t / attack, (1 - t) / release))
+
+
+def level(data, peak):
+    top = max(map(abs, data)) or 1.0
+    return [s * peak / top for s in data]
+
+
+def voice(ms, pitch, mouth, peak=0.6, breath=0.05, rough=0.0, wobble=(0, 0.0), flutter=(0, 0.0),
+          attack=0.08, release=0.25, seed=1):
+    """pitch: Hz points.  mouth: (Hz points, width, strength) for each resonance.
+    breath: share of hiss.  rough: unevenness from one beat of the voice to the next.
+    wobble: (Hz, depth) of the pitch.  flutter: (Hz, depth) of the loudness."""
     r = random.Random(seed)
     n = int(RATE * ms / 1000)
-    out, phase, held = [], 0.0, 0.0
+    rings = [Ring() for _ in mouth]
+    out, phase, jit, shim, last = [], 0.0, 1.0, 1.0, 0.0
     for i in range(n):
         t = i / n
-        k = t * (len(pitch) - 1)
-        j = min(int(k), len(pitch) - 2)
-        hz = pitch[j] + (pitch[j + 1] - pitch[j]) * (k - j)
+        hz = at(pitch, t) * (1 + wobble[1] * math.sin(2 * math.pi * wobble[0] * i / RATE)) * jit
         phase += hz / RATE
-        v = sum(a * math.sin(2 * math.pi * phase * (h + 1)) for h, a in enumerate(harm)) / sum(harm)
-        if noise:
-            held += (r.uniform(-1, 1) - held) * min(1, hz / 2000)
-            v = v * (1 - noise) + held * noise
-        env = min(1, t / attack) * min(1, (1 - t) / 0.3)
-        if trem:
-            env *= 0.55 + 0.45 * math.sin(2 * math.pi * trem * i / RATE)
-        out.append(v * env * vol)
-    return out
+        if phase >= 1:
+            phase -= 1
+            jit = 1 + rough * r.uniform(-.35, .35)
+            shim = 1 - rough * r.random()
+        # the flow of air through the throat: opens, shuts sharply, stays shut
+        flow = .5 - .5 * math.cos(math.pi * phase / .4) if phase < .4 else \
+            math.cos(math.pi * (phase - .4) / .32) if phase < .56 else 0.0
+        buzz, last = (flow - last) * shim, flow
+        x = buzz * 8 + breath * r.uniform(-1, 1)
+        v = sum(g * ring(x, at(f, t), w) for ring, (f, w, g) in zip(rings, mouth))
+        loud = 1 - flutter[1] * (.5 - .5 * math.cos(2 * math.pi * flutter[0] * i / RATE))
+        out.append(v * loud * envelope(t, attack, release))
+    return level(out, peak)
+
+
+def hiss(ms, centre, width, peak=0.5, attack=0.1, release=0.4, seed=1):
+    """a puff of noise about one pitch: sniffs, breaths, crunches"""
+    r = random.Random(seed)
+    n = int(RATE * ms / 1000)
+    ring = Ring()
+    return level([ring(r.uniform(-1, 1), at(centre, i / n), width) * envelope(i / n, attack, release)
+                  for i in range(n)], peak)
+
+
+def grains(ms, rate, centre, width, peak=0.5, seed=1, ring_hz=0.0, swell=True):
+    """lots of little knocks: gravel, chewing, earth shifting"""
+    r = random.Random(seed)
+    n = int(RATE * ms / 1000)
+    a, b = Ring(), Ring()
+    out, amp = [], 0.0
+    for i in range(n):
+        t = i / n
+        if r.random() < rate / RATE:
+            amp = r.uniform(.3, 1)
+        amp *= .992
+        x = r.uniform(-1, 1) * amp
+        v = a(x, at(centre, t), width)
+        if ring_hz:
+            v += .8 * b(x, ring_hz, 60)
+        out.append(v * (envelope(t, .2, .35) if swell else envelope(t, .01, .1)))
+    return level(out, peak)
+
+
+def purr(ms, peak=0.75):
+    """a slow motor: soft thumps of rumbling air, breathing in, then out"""
+    r = random.Random(7)
+    n = int(RATE * ms / 1000)
+    low, high = Ring(), Ring()
+    out, phase = [], 0.0
+    for i in range(n):
+        t = i / n
+        inward = t < .45
+        phase = (phase + (29 if inward else 24) / RATE) % 1
+        thump = math.exp(-phase * 7) * min(1, phase * 30)
+        x = r.uniform(-1, 1) * thump
+        v = low(x, 190 if inward else 150, 120) + .35 * high(x, 700 if inward else 520, 300)
+        breath = math.sin(math.pi * (t / .45 if inward else (t - .45) / .55))
+        out.append(v * max(0.0, breath) ** .5 * (.7 if inward else 1.0))
+    return level(out, peak)
+
+
+def mix(*parts):
+    n = max(map(len, parts))
+    return [max(-1.0, min(1.0, sum(p[i] for p in parts if i < len(p)))) for i in range(n)]
 
 
 def gap(ms):
@@ -42,21 +135,91 @@ def save(name, *parts):
     open(os.path.join(OUT, "snd-" + name + ".wav"), "wb").write(head + raw)
 
 
-cat = (1, .7, .5, .25, .1)
-save("meow", note(380, (520, 820, 760, 480), .3, cat))
-save("purr", note(550, (75, 68), .45, (1, .6, .3), noise=.25, trem=24))
-save("yowl", note(420, (600, 1100, 900, 380), .36, cat, noise=.1, trem=14))
-save("woof", note(120, (380, 190), .45, cat, noise=.35, attack=.05), gap(90),
-     note(150, (420, 170), .5, cat, noise=.35, attack=.05))
-save("bleat", note(520, (430, 470, 390), .3, (1, .8, .7, .4, .3), trem=11))
-save("munch", *[x for k in range(4) for x in (note(60, (900, 500), .35, noise=.85, seed=k), gap(70))])
-save("quack", note(130, (620, 430), .3, (1, .2, .9, .2, .6), noise=.1), gap(60),
-     note(150, (600, 400), .3, (1, .2, .9, .2, .6), noise=.1))
-save("ook", note(90, (330, 560), .35, (1, .5, .3)), gap(70), note(90, (360, 620), .35, (1, .5, .3)),
-     gap(50), note(160, (520, 900), .38, (1, .6, .4), trem=30))
-save("snuffle", *[x for k in range(3) for x in (note(70, (1500, 1100), .25, noise=.9, seed=k), gap(50))])
-save("squeak", note(160, (1500, 2400, 1900), .22, (1, .3)))
-save("scrape", note(350, (240, 200), .35, (1, .5), noise=.8, trem=38))
-save("rumble", note(700, (60, 95, 55), .5, (1, .7), noise=.6, trem=13))
-save("caw", note(170, (760, 560), .3, (1, .9, .8, .5), noise=.3), gap(80),
-     note(220, (720, 480), .3, (1, .9, .8, .5), noise=.3))
+# "mee-ow": the mouth starts spread and narrow, opens wide, then rounds shut
+save("meow", voice(620, (520, 700, 760, 640, 430), [
+    ((320, 450, 950, 800, 420), 90, 1.0), ((2600, 2300, 1700, 1200, 850), 130, .8),
+    (3400, 250, .3)], breath=.04, wobble=(6, .015), attack=.12, release=.3))
+save("yowl", voice(560, (600, 1150, 1050, 800, 380), [
+    ((500, 1100, 1000, 500), 120, 1.0), ((2400, 1900, 1400, 1000), 160, .8), (3300, 300, .4)],
+    breath=.12, rough=.3, wobble=(13, .05), attack=.04, release=.3, peak=.65))
+save("purr", purr(1100))
+
+
+def bark(ms, up, seed):
+    return voice(ms, (260 * up, 430 * up, 330 * up, 180 * up), [
+        ((380, 800, 650, 350), 130, 1.0), ((900, 1350, 1100, 750), 180, .7), (2500, 300, .25)],
+        breath=.3, rough=.45, attack=.04, release=.35, peak=.8, seed=seed)
+
+
+save("woof", bark(150, 1.0, 2), gap(110), bark(190, 1.06, 3))
+save("bleat", voice(720, (430, 450, 430, 370), [
+    ((450, 700, 650), 110, 1.0), ((1900, 1750, 1600), 150, .7), (2700, 250, .35)],
+    breath=.08, rough=.15, wobble=(8.5, .07), flutter=(8.5, .7), attack=.05, release=.2))
+
+
+def quack(ms, hz, seed):
+    return voice(ms, (hz, hz * 1.08, hz * .82), [
+        ((600, 950, 800), 90, 1.0), ((1300, 1600, 1250), 110, 1.0), (2900, 200, .5)],
+        breath=.05, rough=.2, attack=.08, release=.3, seed=seed)
+
+
+save("quack", quack(160, 330, 1), gap(60), quack(150, 310, 2), gap(50), quack(190, 280, 3))
+
+
+def oo(hz, seed):
+    return voice(120, (hz, hz * 1.5, hz * 1.4), [((330, 380), 90, 1.0), ((750, 850), 110, .6), (2400, 300, .1)],
+                 attack=.2, release=.3, peak=.45, seed=seed)
+
+
+def ah(ms, hz, seed):
+    return voice(ms, (hz, hz * 1.55, hz * 1.2), [((800, 950, 850), 120, 1.0), ((1300, 1500, 1350), 140, .9),
+                                                 (2800, 300, .3)],
+                 breath=.1, rough=.2, attack=.08, release=.3, peak=.65, seed=seed)
+
+
+save("ook", oo(300, 1), gap(50), oo(350, 2), gap(60), ah(120, 500, 3), gap(30), ah(120, 580, 4),
+     gap(30), ah(210, 620, 5))
+
+
+def caw(ms, seed):
+    return voice(ms, (520, 580, 470), [((800, 1150, 950), 140, 1.0), ((1700, 1900, 1650), 180, .9),
+                                       (3000, 350, .4)],
+                 breath=.35, rough=.8, attack=.06, release=.3, seed=seed)
+
+
+save("caw", caw(230, 1), gap(90), caw(300, 2))
+# a rubber-toy eek
+save("squeak", voice(200, (1100, 1900, 2100, 1500), [
+    ((1500, 2200, 1900), 200, 1.0), ((3200, 4200, 3600), 300, .5), (5000, 500, .2)],
+    breath=.03, wobble=(28, .05), attack=.1, release=.3, peak=.5))
+
+
+def sniff(seed, hz, ms):
+    return hiss(ms, (hz * .7, hz), 900, peak=.45, attack=.5, release=.15, seed=seed)
+
+
+def grunt(seed):
+    return voice(110, (170, 210, 140), [(500, 150, 1.0), (1100, 220, .5)], breath=.4, rough=.6,
+                 peak=.35, seed=seed)
+
+
+save("snuffle", sniff(1, 1900, 70), gap(40), sniff(2, 2200, 70), gap(40), sniff(3, 2500, 90), gap(90),
+     grunt(4))
+
+
+def chomp(seed):
+    return mix(grains(110, 500, (1800, 900), 900, peak=.6, seed=seed, swell=False),
+               hiss(110, (500, 250), 200, peak=.3, attack=.05, release=.6, seed=seed + 20))
+
+
+save("munch", chomp(1), gap(80), chomp(2), gap(80), chomp(3), gap(100), chomp(4))
+# stone dragged over stone, and set down
+save("scrape", mix(grains(420, 900, (650, 850, 600), 350, peak=.6, seed=5, ring_hz=1900),
+                   hiss(420, (300, 380), 120, peak=.25, attack=.2, release=.2, seed=6)),
+     mix(hiss(90, (160, 90), 80, peak=.7, attack=.02, release=.8, seed=8), gap(90)))
+# earth on the move
+save("rumble", mix(grains(800, 120, (220, 320, 200), 140, peak=.5, seed=9),
+                   hiss(800, (70, 110, 60), 50, peak=.6, attack=.3, release=.3, seed=10)))
+# a cardboard sign giving up
+save("clatter", grains(260, 260, (1100, 600), 500, peak=.6, seed=11, swell=False),
+     hiss(130, (260, 140), 120, peak=.5, attack=.03, release=.7, seed=12))

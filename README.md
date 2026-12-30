@@ -18,6 +18,8 @@ Paint dries from the moment it is laid, so what you paint first is safe soonest,
 be clean at the end. It is only passed once no paint is wet at all.
 
 - You keep to the paths. Bends are followed for you; at a junction, choose your way.
+- From level 7 some signs are **cardboard**: they sag and fall apart after a while, and that one is
+  gone for the level. Pick one up before then and set it again to make it good.
 - The course is walled, with exits. Cats wander out on the grass and come back in through them, and
   you can follow. A cat you push past an exit bolts out of it and sulks there a while. Set a sign while standing at an exit
   to shut it.

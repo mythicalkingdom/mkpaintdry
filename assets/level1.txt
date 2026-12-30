@@ -12,6 +12,7 @@
 #   sniff = pixels from which milk or a bone is smelt      milk = seconds of drinking in a saucer
 #   lazy = percent of their speed the animals have while you paint
 #   signs = wet paint signs       recharge = seconds between uses of a tool
+#   signlife = seconds a sign stands before it falls apart and is gone; 0 or left out: for ever
 #   bone = seconds of chewing in a bone
 #   painter, cat, dog, bird = speeds in pixels a second
 #   brush = width of the brush in pixels

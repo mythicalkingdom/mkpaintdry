@@ -70,6 +70,7 @@ type
     function Wary: Boolean; virtual;          { keeps clear of a dog }
     function Stride: Single; virtual;         { pixels between its marks }
     function Busy(Dt: Single): Boolean; virtual;   { something better to do than walk }
+    procedure Via(var GX, GY: Integer); virtual;   { what to walk to on the way to (GX, GY) }
     function Voice(Moment: TMoment): string; virtual;
     function Print: Boolean; virtual;         { leave a paw print here }
   private
@@ -231,9 +232,13 @@ type
     FVault: Single;                  { seconds of a climb still to go }
     FFromX, FFromY: Single;
     FThrown: Boolean;                { pushed over, not climbing for itself }
-    function Across(out AX, AY: Integer): Boolean;   { the point the other side of the wall }
+    function Across(PX, PY: Integer; out AX, AY: Integer): Boolean;   { over the wall from a point }
     procedure Climb(AX, AY: Integer; Thrown: Boolean);
   protected
+    procedure Via(var GX, GY: Integer); override;
+    function PaintTaste: Single; override;
+    function Roams: Boolean; override;
+    function Rest: Single; override;
     function Voice(Moment: TMoment): string; override;
     function Fancy: Char; override;
     function Speed: Single; override;
@@ -389,6 +394,10 @@ end;
 function TCat.Busy(Dt: Single): Boolean;
 begin
   Result := Lured(Dt);
+end;
+
+procedure TCat.Via(var GX, GY: Integer);
+begin
 end;
 
 function TDog.Roams: Boolean;
@@ -858,9 +867,56 @@ begin
   Result := Level.Paw(X, Y + 4);
 end;
 
-function TMonkey.Across(out AX, AY: Integer): Boolean;
+function TMonkey.PaintTaste: Single;
+begin
+  Result := 0.9;
+end;
+
+function TMonkey.Roams: Boolean;
+begin
+  Result := False;   { what it wants is in there }
+end;
+
+function TMonkey.Rest: Single;
+begin
+  Result := 0.5 * Level.CatPause;
+end;
+
+{ from the grass to something inside: make for the nearest climbable bit of wall, not an exit }
+procedure TMonkey.Via(var GX, GY: Integer);
 var
-  PX, PY, L, T, R, B, OX, OY: Integer;
+  Side, P, NX, NY, AX, AY, BX, BY: Integer;
+  D, Best: Single;
+begin
+  if not Level.InYard(FAtX, FAtY) or Level.InYard(GX, GY) then Exit;
+  Best := MaxSingle;
+  BX := GX; BY := GY;
+  for Side := 0 to 3 do
+    for P := 0 to Max(NodesX, NodesY) - 1 do
+    begin
+      case Side of
+        0: begin NX := P; NY := (Level.CourseT * Cell - Cell div 2) div Grain; end;
+        1: begin NX := P; NY := ((Level.CourseB + 1) * Cell + Cell div 2) div Grain; end;
+        2: begin NX := (Level.CourseL * Cell - Cell div 2) div Grain; NY := P; end;
+      else
+        begin NX := ((Level.CourseR + 1) * Cell + Cell div 2) div Grain; NY := P; end;
+      end;
+      if not Level.InYard(NX, NY) or not Across(NX, NY, AX, AY) then Continue;
+      { near to hand, and not the long way round to what it wants }
+      D := Hypot(NX - FAtX, NY - FAtY) + 0.5 * Hypot(AX - GX, AY - GY);
+      if D < Best then
+      begin
+        Best := D;
+        BX := NX; BY := NY;
+      end;
+    end;
+  GX := BX; GY := BY;
+end;
+
+function TMonkey.Across(PX, PY: Integer; out AX, AY: Integer): Boolean;
+var
+  L, T, R, B, OX, OY: Integer;
+  NodeX, NodeY: Integer;
   Inside: Boolean;
 
   { the wall stands at Edge; a path's middle is half a square inside it, the grass as far out.
@@ -872,10 +928,11 @@ var
   end;
 
 begin
-  PX := FAtX * Grain; PY := FAtY * Grain;
+  NodeX := PX; NodeY := PY;
+  PX := PX * Grain; PY := PY * Grain;
   L := Level.CourseL * Cell; T := Level.CourseT * Cell;
   R := (Level.CourseR + 1) * Cell; B := (Level.CourseB + 1) * Cell;
-  Inside := Level.OnCourse(FAtX, FAtY);
+  Inside := Level.OnCourse(NodeX, NodeY);
   OX := PX; OY := PY;
   if (PY >= T) and (PY <= B) then
   begin
@@ -932,7 +989,7 @@ begin
     if Level.Signed(FAtX, FAtY) then Trap
     else if FThrown and Level.InYard(FAtX, FAtY) then
     begin
-      FRest := 2 * Level.CatPause;
+      FRest := 0.5 * Level.CatPause;   { not put off for long }
       FInterest := 0;
     end
     else if FThrown then
@@ -946,7 +1003,7 @@ begin
   end;
   { on its way somewhere the other side of the wall: up and over at the first chance }
   if not FMoving and not FShoved and (FTrap <= 0) and (FRest <= 0) and (FLook <= 0) and (FInterest > 0) and
-    (Level.InYard(FGoalX, FGoalY) <> Level.InYard(FAtX, FAtY)) and Across(AX, AY) then
+    (Level.InYard(FGoalX, FGoalY) <> Level.InYard(FAtX, FAtY)) and Across(FAtX, FAtY, AX, AY) then
   begin
     Climb(AX, AY, False);
     Exit(False);
@@ -960,7 +1017,7 @@ var
 begin
   if (FVault > 0) or FShoved or (FTrap > 0) then Exit;
   { from the grass it takes a push towards the wall; from the path any push will do }
-  if Across(AX, AY) and
+  if Across(FAtX, FAtY, AX, AY) and
     (Level.OnCourse(FAtX, FAtY) or ((AX - FAtX) * DX + (AY - FAtY) * DY > 0)) then Climb(AX, AY, True)
   else
     inherited;
@@ -1156,7 +1213,7 @@ end;
 { the next point on the way to whatever it is after }
 procedure TCat.Choose;
 var
-  Tries, NX, NY: Integer;
+  Tries, NX, NY, WX, WY: Integer;
   Fresh: Boolean;
 begin
   for Tries := 1 to 2 do
@@ -1173,7 +1230,9 @@ begin
       FBeside := True;
       Exit;
     end;
-    if Level.StepToward(FAtX, FAtY, FGoalX, FGoalY, NX, NY) then
+    WX := FGoalX; WY := FGoalY;
+    Via(WX, WY);
+    if Level.StepToward(FAtX, FAtY, WX, WY, NX, NY) then
     begin
       if Fresh and Level.InYard(FAtX, FAtY) then
       begin

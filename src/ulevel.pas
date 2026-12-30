@@ -87,7 +87,8 @@ type
     TrapTime: Single;         { seconds a cat stays put after being pushed into a sign }
     Guarding: Boolean;        { the second part: all painted, now keeping it until it is dry }
     Roam: Integer;            { percent of a cat's ideas that take it out on the grass }
-    Signs: array of record X, Y: Integer; MX, MY: Integer; end;   { walking point; pixel to take it from }
+    SignLife: Integer;        { seconds a sign stands before it falls apart; 0: for ever }
+    Signs: array of record X, Y: Integer; MX, MY: Integer; Left: Single; end;   { walking point; pixel to take it from }
     Sniff: Integer;           { pixels from which an animal smells what it likes }
     MilkTime, BoneTime: Single;   { seconds a saucer, a bone, lasts }
     { baits set down: Kind 'm' milk or 'o' bone; Left: seconds of it left; HX, HY: where the
@@ -133,6 +134,7 @@ type
     { wet paint signs: the painter passes them, animals on foot do not }
     function NearestSign(PX, PY, Reach: Single): Integer;     { -1 none }
     procedure DropSign(I: Integer);
+    function AgeSigns(Dt: Single): Integer;                   { how many fell apart }
     function Smear(PX, PY, Long, Wide: Single): Boolean;      { a broad dirty mark on wet paint }
     procedure PutBait(Kind: Char; PX, PY, HX, HY: Single);
     function NearestBait(Kind: Char; PX, PY: Single): Integer;    { within sniffing, -1 none }
@@ -250,6 +252,7 @@ begin
         else if Key = 'touchup' then TouchUp := StrToInt(Value)
         else if Key = 'lazy' then Lazy := StrToInt(Value)
         else if Key = 'signs' then SignCount := StrToInt(Value)
+        else if Key = 'signlife' then SignLife := StrToInt(Value)
         else if Key = 'recharge' then Recharge := StrToInt(Value)
         else if Key = 'pause' then CatPause := StrToInt(Value)
         else if Key = 'walk' then CatWalk := StrToInt(Value)
@@ -734,6 +737,7 @@ begin
   Signs[High(Signs)].Y := Y;
   Signs[High(Signs)].MX := X * Grain;
   Signs[High(Signs)].MY := Y * Grain;
+  Signs[High(Signs)].Left := SignLife;
   Close(X, Y, 1);
 end;
 
@@ -851,6 +855,23 @@ begin
   Close(Signs[I].X, Signs[I].Y, -1);
   for J := I to High(Signs) - 1 do Signs[J] := Signs[J + 1];
   SetLength(Signs, Length(Signs) - 1);
+end;
+
+function TLevel.AgeSigns(Dt: Single): Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  if SignLife <= 0 then Exit;
+  for I := High(Signs) downto 0 do
+  begin
+    Signs[I].Left := Signs[I].Left - Dt;
+    if Signs[I].Left <= 0 then
+    begin
+      DropSign(I);
+      Inc(Result);
+    end;
+  end;
 end;
 
 function TLevel.TakeSign(PX, PY: Single): Boolean;

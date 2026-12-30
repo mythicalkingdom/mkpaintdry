@@ -43,7 +43,7 @@ type
     FState: TState;
     FNumber, FLives: Integer;
     FTimeLeft, FWait, FCooldown, FRing, FClock, FRingX, FRingY: Single;
-    FBrush, FPrints, FNoise, FPickUp, FWin, FLose: TSound;
+    FBrush, FPrints, FNoise, FPickUp, FWin, FLose, FClatter: TSound;
     FCalls: array[0..High(CallName)] of TSound;
     FCallWait: array[0..High(CallName)] of Single;   { so that none chatters }
     function Image(const Name: string; Size: Integer = 32): TImage;
@@ -150,6 +150,7 @@ begin
   FPickUp := TSound.Tone(500, 1000, 120, wvSquare, 0.08);
   FWin := TSound.Tone(400, 900, 600, wvSquare, 0.1);
   FLose := TSound.Tone(400, 60, 600, wvTriangle, 0.3);
+  FClatter := TSound.Load('snd-clatter.wav');
   for I := 0 to High(CallName) do FCalls[I] := TSound.Load('snd-' + CallName[I] + '.wav');
   SetLength(FTexels, PCols * PRows);
   FWall := SDL_CreateTexture(Renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
@@ -170,6 +171,7 @@ begin
   if FImages <> nil then
     for I := 0 to FImages.Count - 1 do FImages.Objects[I].Free;
   FImages.Free;
+  FClatter.Free;
   FBrush.Free; FPrints.Free; FNoise.Free; FPickUp.Free; FWin.Free; FLose.Free;
   for I := 0 to High(CallName) do FCalls[I].Free;
   inherited;
@@ -401,6 +403,8 @@ var
 begin
   FTimeLeft := FTimeLeft - Dt;
   FLevel.Dry(Dt);
+  { cardboard gives out, and that one is gone }
+  if FLevel.AgeSigns(Dt) > 0 then FClatter.Play;
   if FCooldown > 0 then FCooldown := FCooldown - Dt;
   if FSwish > 0 then FSwish := FSwish - Dt;
   if FSquelch > 0 then FSquelch := FSquelch - Dt;
@@ -686,9 +690,9 @@ begin
 end;
 
 { a little yellow trestle with red stripes, standing at (X, Y); faded for an empty place }
-procedure Trestle(X, Y: Single; Size: Integer; Faded: Boolean);
+procedure Trestle(X, Y: Single; Size: Integer; Faded: Boolean; Card: Boolean = False; Health: Single = 1);
 var
-  K: Integer;
+  K, Sag: Integer;
   Wood, Rim, Board, Stripe: TColor;
 
   procedure Part(DX, DY, W, H: Integer; C: TColor);
@@ -696,20 +700,51 @@ var
     FillRect(X + DX * Size, Y + DY * Size, W * Size, H * Size, C);
   end;
 
+  { the colour, gone thin with age }
+  function Worn(C: TColor): TColor;
+  begin
+    Result := (C and $00FFFFFF) or (LongWord(110 + Round(145 * Max(0, Min(1, Health)))) shl 24);
+  end;
+
 begin
   if Faded then
   begin
     Wood := $50202030; Rim := $50202030; Board := $40202030; Stripe := $30202030;
   end
+  else if Card then
+  begin
+    Wood := Worn($FF7A5C3C); Rim := Worn($FF4A3828); Board := Worn($FFC8A070); Stripe := Worn($FFA04838);
+  end
   else
   begin
     Wood := $FF5C4030; Rim := $FF202030; Board := $FFF0C848; Stripe := $FFC84030;
   end;
-  Part(-7, 0, 2, 7, Wood);
-  Part(5, 0, 2, 7, Wood);
-  Part(-9, -7, 18, 9, Rim);
-  Part(-8, -6, 16, 7, Board);
-  for K := 0 to 2 do Part(-6 + K * 5, -6, 2, 7, Stripe);
+
+  if Health <= 0.25 then
+  begin
+    { in bits: a leg down, the board in two halves; it winks as it goes }
+    if Trunc(Health * 40) and 1 = 0 then Exit;
+    Part(-9, 4, 8, 4, Rim);   Part(-8, 5, 6, 2, Board);
+    Part(2, 2, 8, 4, Rim);    Part(3, 3, 6, 2, Board);
+    Part(-2, 6, 7, 2, Wood);
+    Exit;
+  end;
+  if Health <= 0.6 then Sag := 2 else Sag := 0;
+  Part(-7 - Sag div 2, 0, 2, 7, Wood);
+  Part(5 + Sag div 2, 0, 2, 7, Wood);
+  if Sag = 0 then
+  begin
+    Part(-9, -7, 18, 9, Rim);
+    Part(-8, -6, 16, 7, Board);
+    for K := 0 to 2 do Part(-6 + K * 5, -6, 2, 7, Stripe);
+  end
+  else
+  begin
+    { one end has slipped }
+    Part(-9, -7, 9, 9, Rim);       Part(0, -7 + Sag, 9, 9, Rim);
+    Part(-8, -6, 8, 7, Board);     Part(0, -6 + Sag, 8, 7, Board);
+    Part(-6, -6, 2, 7, Stripe);    Part(4, -6 + Sag, 2, 7, Stripe);
+  end;
 end;
 
 procedure TPlay.DrawSigns;
@@ -717,10 +752,14 @@ var
   I: Integer;
 begin
   for I := 0 to High(FLevel.Signs) do
-    Trestle(FLevel.Signs[I].X * Grain, FLevel.Signs[I].Y * Grain + Bar, 1, False);
+    if FLevel.SignLife > 0 then
+      Trestle(FLevel.Signs[I].X * Grain, FLevel.Signs[I].Y * Grain + Bar, 1, False, True,
+        FLevel.Signs[I].Left / FLevel.SignLife)
+    else
+      Trestle(FLevel.Signs[I].X * Grain, FLevel.Signs[I].Y * Grain + Bar, 1, False);
   { the ones still in hand wait below the paths; a shadow marks each one that is out }
   for I := 0 to FLevel.SignCount - 1 do
-    Trestle(ScreenW div 2 + (2 * I - (FLevel.SignCount - 1)) * 24, FTrayY, 2, I >= FSignsHeld);
+    Trestle(ScreenW div 2 + (2 * I - (FLevel.SignCount - 1)) * 24, FTrayY, 2, I >= FSignsHeld, FLevel.SignLife > 0);
 end;
 
 { stars round the head of a cat that ran into a sign.  What a cat means to do shows only in how
@@ -854,7 +893,12 @@ begin
   DrawField;
   DrawStatus;
   case FState of
-    stReady: Message_('Level ' + IntToStr(FNumber), 'Paint it all, then guard it. X: wet paint sign');
+    stReady:
+      if (FLevel.SignCount > 0) and (FLevel.SignLife > 0) then
+        Message_('Level ' + IntToStr(FNumber), 'Paint it all, then guard it. X: cardboard sign, it will not last')
+      else if FLevel.SignCount > 0 then
+        Message_('Level ' + IntToStr(FNumber), 'Paint it all, then guard it. X: wet paint sign')
+      else Message_('Level ' + IntToStr(FNumber), 'Paint it all, then guard it. No signs today');
     stInspect: Message_('ALL PAINTED', 'now keep it clean until it dries');
     stWon:
       if LevelText(FNumber + 1) <> '' then Message_('DRY!', 'on to the next wall')
